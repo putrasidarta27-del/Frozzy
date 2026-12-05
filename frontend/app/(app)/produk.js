@@ -7,6 +7,10 @@ import { router } from 'expo-router';
 import BottomNav from '../../components/BottomNav';
 import NotifBell from '../../components/NotifBell';
 
+// [DITAMBAHKAN] Batas stok menipis. Stok di bawah atau sama dengan angka ini tampil kuning,
+// di atasnya tampil biru (sesuai Figma). Ubah angkanya kalau perlu.
+const BATAS_STOK_MENIPIS = 10;
+
 export default function ProdukScreen() {
   const { user } = useAuth();
   
@@ -102,7 +106,8 @@ export default function ProdukScreen() {
               setModalVisible(true);
             }}
           >
-            <MaterialCommunityIcons name="tune-variant" size={20} color="#334155" />
+            {/* [DIUBAH] Warna ikon jadi biru sesuai Figma (sebelumnya abu-abu gelap #334155) */}
+            <MaterialCommunityIcons name="tune-variant" size={20} color="#0052CC" />
           </TouchableOpacity>
         </View>
 
@@ -118,7 +123,9 @@ export default function ProdukScreen() {
 
         {/* Tombol Tambah Produk */}
         <TouchableOpacity style={styles.addButton} onPress={() => router.push('/(app)/tambah-produk')}>
-          <Text style={styles.addButtonText}>+  Tambah Produk</Text>
+          {/* [DIUBAH] Tanda "+" teks diganti ikon supaya rapi dan sejajar */}
+          <MaterialCommunityIcons name="plus" size={20} color="#FFFFFF" />
+          <Text style={styles.addButtonText}>Tambah Produk</Text>
         </TouchableOpacity>
 
         {/* Status SKU Terdaftar */}
@@ -135,7 +142,10 @@ export default function ProdukScreen() {
 
        {/* Daftar Kartu Produk */}
         {filteredProduk.length > 0 ? (
-          filteredProduk.map((item) => (
+          filteredProduk.map((item) => {
+            // [DITAMBAHKAN] Tandai stok menipis
+            const stokMenipis = (parseInt(item.stok, 10) || 0) <= BATAS_STOK_MENIPIS;
+            return (
             <TouchableOpacity 
               key={item.id} 
               style={styles.productCard}
@@ -172,7 +182,7 @@ export default function ProdukScreen() {
 
               <View style={styles.productInfo}>
                 <View style={styles.productTopRow}>
-                  <Text style={styles.productName}>{item.nama}</Text>
+                  <Text style={styles.productName} numberOfLines={1}>{item.nama}</Text>
                   <TouchableOpacity onPress={() => alert(`Opsi untuk ${item.nama}`)}>
                     <MaterialCommunityIcons name="dots-vertical" size={20} color="#94A3B8" />
                   </TouchableOpacity>
@@ -187,14 +197,16 @@ export default function ProdukScreen() {
 
                 <View style={styles.productBottomRow}>
                   <Text style={styles.productPrice}>{item.harga}</Text>
-                  <View style={styles.stockBox}>
-                    <Text style={styles.stockLabel}>Stok: </Text>
-                    <Text style={styles.stockValue}>{item.stok}</Text>
+                  {/* [DIUBAH] Biru bila stok aman, kuning hanya bila menipis (sesuai Figma) */}
+                  <View style={[styles.stockBox, stokMenipis && styles.stockBoxLow]}>
+                    <Text style={[styles.stockLabel, stokMenipis && styles.stockTextLow]}>Stok: </Text>
+                    <Text style={[styles.stockValue, stokMenipis && styles.stockTextLow]}>{item.stok} pcs</Text>
                   </View>
                 </View>
               </View>
             </TouchableOpacity>
-          ))
+            );
+          })
         ) : (
           /* Tampilan State Kosong (Empty State) Sesuai Figma */
           <View style={styles.emptyStateContainer}>
@@ -450,10 +462,10 @@ const styles = StyleSheet.create({
   filterButton: {
     width: 46,
     height: 46,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#EEF2FF', // [DIUBAH] sebelumnya putih; biru muda sesuai Figma
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#D6E0FA',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -480,6 +492,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   addButton: {
+    flexDirection: 'row', // [DITAMBAHKAN] agar ikon + dan teks sejajar
+    justifyContent: 'center',
+    gap: 6,
     backgroundColor: '#0052CC',
     borderRadius: 12,
     paddingVertical: 14,
@@ -500,6 +515,13 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 14,
+    // [DITAMBAHKAN] Bar berbingkai seperti di Figma
+    backgroundColor: '#F1F4FF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   skuBadgeContainer: {
     flexDirection: 'row',
@@ -625,6 +647,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginTop: 4,
+    paddingTop: 8, // [DITAMBAHKAN] garis pemisah tipis seperti di Figma
+    borderTopWidth: 1,
+    borderTopColor: '#EEF2F7',
   },
   productPrice: {
     fontSize: 14,
@@ -634,20 +659,27 @@ const styles = StyleSheet.create({
   stockBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FEFCE8',
+    backgroundColor: '#EEF2FF', // [DIUBAH] sebelumnya kuning untuk semua produk; sekarang biru (stok aman)
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
     borderWidth: 1,
+    borderColor: '#D6E0FA',
+  },
+  stockBoxLow: {
+    backgroundColor: '#FEFCE8',
     borderColor: '#FEF08A',
   },
   stockLabel: {
     fontSize: 11,
-    color: '#854D0E',
+    color: '#475569',
   },
   stockValue: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '700',
+    color: '#0F172A',
+  },
+  stockTextLow: {
     color: '#854D0E',
   },
   emptyStateContainer: {

@@ -8,12 +8,15 @@ import {
   Alert,
   StyleSheet,
   ActivityIndicator,
-  Switch,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '../context/AuthContext';
+
+const BLUE = '#0052CC';
+const MUTED = '#64748B';
 
 export default function SignInScreen() {
   const { signIn } = useAuth();
@@ -44,93 +47,88 @@ export default function SignInScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       style={styles.container}
     >
-      <ScrollView contentContainerStyle={styles.scrollContainer} showsVerticalScrollIndicator={false}>
-        
-        {/* Header Sesuai Figma 1: Logo Kotak + Frozzy + Subjudul + Badge */}
+      <ScrollView
+        contentContainerStyle={styles.scrollContainer}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* Header: logo + judul + subjudul + badge */}
         <View style={styles.headerContainer}>
           <View style={styles.logoBox}>
             <View style={styles.snowflakeInner}>
-              <Text style={styles.snowflakeText}>â„</Text>
+              <Ionicons name="snow-outline" size={26} color={BLUE} />
             </View>
           </View>
 
           <Text style={styles.appTitle}>Frozzy</Text>
-          <Text style={styles.appSubtitle}>Aplikasi Distribusi & Manajemen Stok Frozen Food</Text>
-          
+          <Text style={styles.appSubtitle}>
+            Aplikasi Distribusi & Manajemen Stok Frozen Food
+          </Text>
+
           <View style={styles.badgeContainer}>
             <Text style={styles.badgeText}>Cold Storage Suite</Text>
           </View>
         </View>
 
-        {/* Form Card Sesuai Figma 1 */}
+        {/* Form */}
         <View style={styles.formCard}>
-          
-          {/* Field ID Karyawan / Username */}
           <Text style={styles.label}>ID Karyawan / Username</Text>
           <View style={styles.inputContainer}>
+            <Ionicons name="person-outline" size={20} color={MUTED} />
             <TextInput
               style={styles.input}
               placeholder="Masukkan ID Karyawan atau Username"
               placeholderTextColor="#A0AEC0"
               autoCapitalize="none"
+              autoCorrect={false}
               value={email}
               onChangeText={setEmail}
             />
           </View>
 
-          {/* Field Kata Sandi & Lupa Sandi */}
           <View style={styles.passwordHeaderRow}>
             <Text style={styles.label}>Kata Sandi</Text>
             <TouchableOpacity onPress={() => router.push('/forgot-password')}>
               <Text style={styles.forgotText}>Lupa Sandi?</Text>
             </TouchableOpacity>
           </View>
-          
+
           <View style={styles.inputContainer}>
+            <Ionicons name="lock-closed-outline" size={20} color={MUTED} />
             <TextInput
-              style={styles.inputPassword}
+              style={styles.input}
               placeholder="Masukkan kata sandi"
               placeholderTextColor="#A0AEC0"
               secureTextEntry={!showPassword}
+              autoCapitalize="none"
               value={password}
               onChangeText={setPassword}
             />
-            <TouchableOpacity 
-              onPress={() => setShowPassword(!showPassword)} 
+            <TouchableOpacity
+              onPress={() => setShowPassword(!showPassword)}
               style={styles.eyeButton}
+              accessibilityLabel={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
             >
-              <Text style={styles.eyeText}>{showPassword ? 'Sembunyikan' : 'Lihat'}</Text>
-            </TouchableOpacity>
-          </View>
-
-          <View style={{ alignItems: 'center', marginTop: 18 }}>
-            <Text style={{ fontSize: 12, color: '#64748B' }}>
-              Belum punya akun?
-            </Text>
-
-            <TouchableOpacity onPress={() => router.push('/sign-up')}>
-              <Text style={{
-                fontSize: 13,
-                color: '#0052CC',
-                fontWeight: '700',
-                marginTop: 4,
-              }}>
-                Daftar Sekarang
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Opsi Ingat Akun Saya & Versi */}
-          <View style={styles.rowRemember}>
-            <View style={styles.checkboxRow}>
-              <Switch
-                value={rememberMe}
-                onValueChange={setRememberMe}
-                trackColor={{ false: '#E2E8F0', true: '#0052CC' }}
-                thumbColor={'#FFFFFF'}
+              <Ionicons
+                name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                size={22}
+                color={MUTED}
               />
+            </TouchableOpacity>
+          </View>
+
+          {/* Ingat Akun Saya (checkbox) & versi */}
+          <View style={styles.rowRemember}>
+            <TouchableOpacity
+              style={styles.checkboxRow}
+              onPress={() => setRememberMe(!rememberMe)}
+              activeOpacity={0.7}
+            >
+              <View style={[styles.checkbox, rememberMe && styles.checkboxOn]}>
+                {rememberMe && <Ionicons name="checkmark" size={14} color="#FFFFFF" />}
+              </View>
               <Text style={styles.rememberText}>Ingat Akun Saya</Text>
-            </View>
+            </TouchableOpacity>
             <Text style={styles.versionText}>v2.4.1-rc</Text>
           </View>
 
@@ -144,19 +142,29 @@ export default function SignInScreen() {
             {loading ? (
               <ActivityIndicator color="#FFFFFF" />
             ) : (
-              <Text style={styles.buttonText}>Masuk â†’</Text>
+              <View style={styles.buttonContent}>
+                <Text style={styles.buttonText}>Masuk</Text>
+                <Ionicons name="arrow-forward" size={20} color="#FFFFFF" style={{ marginLeft: 8 }} />
+              </View>
             )}
           </TouchableOpacity>
+
+          {/* Daftar */}
+          <View style={styles.signUpBox}>
+            <Text style={styles.signUpHint}>Belum punya akun?</Text>
+            <TouchableOpacity onPress={() => router.push('/sign-up')}>
+              <Text style={styles.signUpLink}>Daftar Sekarang</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
-        {/* Footer Info Sesuai Figma 1 */}
+        {/* Footer */}
         <View style={styles.footerInfo}>
-          <View style={styles.footerDot} />
+          <Ionicons name="shield-checkmark-outline" size={18} color="#047857" />
           <Text style={styles.footerText}>
             Sistem Terhubung ke Database Stok Offline & Server Frozzy
           </Text>
         </View>
-
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -165,7 +173,7 @@ export default function SignInScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC', // Latar belakang abu-abu terang bersih khas Figma
+    backgroundColor: '#F8FAFC',
   },
   scrollContainer: {
     flexGrow: 1,
@@ -184,7 +192,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     justifyContent: 'center',
     alignItems: 'center',
-    shadowColor: '#0052CC',
+    shadowColor: BLUE,
     shadowOffset: { width: 0, height: 6 },
     shadowOpacity: 0.1,
     shadowRadius: 10,
@@ -201,19 +209,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  snowflakeText: {
-    fontSize: 22,
-    color: '#0052CC',
-  },
   appTitle: {
     fontSize: 28,
     fontWeight: '700',
-    color: '#0052CC',
+    color: BLUE,
     letterSpacing: 0.2,
   },
   appSubtitle: {
     fontSize: 12,
-    color: '#64748B',
+    color: MUTED,
     marginTop: 4,
     textAlign: 'center',
   },
@@ -226,7 +230,7 @@ const styles = StyleSheet.create({
   },
   badgeText: {
     fontSize: 11,
-    color: '#0052CC',
+    color: BLUE,
     fontWeight: '600',
   },
   formCard: {
@@ -256,7 +260,7 @@ const styles = StyleSheet.create({
   },
   forgotText: {
     fontSize: 12,
-    color: '#0052CC',
+    color: BLUE,
     fontWeight: '600',
   },
   inputContainer: {
@@ -264,30 +268,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#CBD5E1',
-    borderRadius: 10,
+    borderRadius: 12,
     backgroundColor: '#F8FAFC',
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
   },
   input: {
     flex: 1,
+    marginLeft: 10,
     paddingVertical: 12,
-    fontSize: 13,
-    color: '#1E293B',
-  },
-  inputPassword: {
-    flex: 1,
-    paddingVertical: 12,
-    fontSize: 13,
+    fontSize: 14,
     color: '#1E293B',
   },
   eyeButton: {
     paddingVertical: 6,
-    paddingHorizontal: 4,
-  },
-  eyeText: {
-    fontSize: 11,
-    color: '#0052CC',
-    fontWeight: '600',
+    paddingLeft: 6,
   },
   rowRemember: {
     flexDirection: 'row',
@@ -299,10 +293,24 @@ const styles = StyleSheet.create({
   checkboxRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: '#9CA3AF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  checkboxOn: {
+    backgroundColor: BLUE,
+    borderColor: BLUE,
   },
   rememberText: {
-    fontSize: 12,
+    marginLeft: 8,
+    fontSize: 13,
     color: '#334155',
   },
   versionText: {
@@ -311,12 +319,13 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   button: {
-    backgroundColor: '#0052CC',
-    paddingVertical: 14,
-    borderRadius: 10,
+    backgroundColor: BLUE,
+    height: 52,
+    borderRadius: 12,
     alignItems: 'center',
+    justifyContent: 'center',
     marginTop: 20,
-    shadowColor: '#0052CC',
+    shadowColor: BLUE,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.25,
     shadowRadius: 6,
@@ -325,11 +334,29 @@ const styles = StyleSheet.create({
   buttonDisabled: {
     backgroundColor: '#93C5FD',
   },
+  buttonContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   buttonText: {
     color: '#FFFFFF',
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '600',
     letterSpacing: 0.3,
+  },
+  signUpBox: {
+    alignItems: 'center',
+    marginTop: 18,
+  },
+  signUpHint: {
+    fontSize: 12,
+    color: MUTED,
+  },
+  signUpLink: {
+    fontSize: 13,
+    color: BLUE,
+    fontWeight: '700',
+    marginTop: 4,
   },
   footerInfo: {
     flexDirection: 'row',
@@ -339,15 +366,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     gap: 6,
   },
-  footerDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#10B981', // Indikator hijau status terhubung
-  },
   footerText: {
+    flexShrink: 1,
     textAlign: 'center',
-    color: '#64748B',
+    color: MUTED,
     fontSize: 11,
     fontWeight: '500',
   },

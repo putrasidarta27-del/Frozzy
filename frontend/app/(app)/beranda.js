@@ -1,4 +1,5 @@
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'; // [DITAMBAHKAN] ikon vektor pengganti emoji
 import { useAuth } from '../../context/AuthContext';
 import { router } from 'expo-router';
 import BottomNav from '../../components/BottomNav';
@@ -36,7 +37,8 @@ export default function BerandaScreen() {
       <View style={styles.header}>
         <View style={styles.logoArea}>
           <View style={styles.logoIconBox}>
-            <Text style={styles.snowflakeText}>❄</Text>
+            {/* [DIUBAH] Emoji ❄ diganti ikon vektor */}
+            <Ionicons name="snow-outline" size={20} color="#0052CC" />
           </View>
           <Text style={styles.brandTitle}>Frozzy</Text>
         </View>
@@ -53,9 +55,10 @@ export default function BerandaScreen() {
         
         {/* Kartu Sapaan & Status Server */}
         <View style={styles.greetingCard}>
-          <View>
+          {/* [DIUBAH] flex:1 supaya nama panjang turun ke baris baru, tidak menekan badge */}
+          <View style={styles.greetingLeft}>
             <Text style={styles.greetingSub}>Selamat bertugas,</Text>
-            <Text style={styles.greetingName}>Halo, {displayName}</Text>
+            <Text style={styles.greetingName} numberOfLines={2}>Halo, {displayName}</Text>
           </View>
           <View style={styles.offlinePill}>
             <View style={styles.blueDot} />
@@ -69,7 +72,10 @@ export default function BerandaScreen() {
           <View style={styles.statBox}>
             <View style={styles.statBoxTop}>
               <Text style={styles.statLabel}>Total Produk</Text>
-              <Text style={styles.statIconBadge}>📦</Text>
+              {/* [DIUBAH] Emoji 📦 diganti ikon dalam kotak */}
+              <View style={styles.statIconBadge}>
+                <Ionicons name="archive-outline" size={18} color="#0052CC" />
+              </View>
             </View>
             {/* [DIUBAH] Sebelumnya angka tetap 148 */}
             <Text style={styles.statNumber}>{totalSku}</Text>
@@ -79,7 +85,10 @@ export default function BerandaScreen() {
           <View style={styles.statBox}>
             <View style={styles.statBoxTop}>
               <Text style={styles.statLabel}>Total Stok</Text>
-              <Text style={styles.statIconBadge}>🗄️</Text>
+              {/* [DIUBAH] Emoji 🗄️ diganti ikon dalam kotak */}
+              <View style={styles.statIconBadge}>
+                <Ionicons name="layers-outline" size={18} color="#0052CC" />
+              </View>
             </View>
             {/* [DIUBAH] Sebelumnya angka tetap 2.850 */}
             <Text style={styles.statNumber}>{totalStok.toLocaleString('id-ID')}</Text>
@@ -98,14 +107,16 @@ export default function BerandaScreen() {
         >
           <View style={styles.mainActionLeft}>
             <View style={styles.whiteIconBox}>
-              <Text style={styles.iconInsideWhite}>🛒</Text>
+              {/* [DIUBAH] Emoji 🛒 diganti ikon mesin kasir (sesuai Figma) */}
+              <MaterialCommunityIcons name="cash-register" size={22} color="#FFFFFF" />
             </View>
             <View>
               <Text style={styles.mainActionTitle}>Mulai Penjualan</Text>
               <Text style={styles.mainActionDesc}>Buka mesin kasir dan input pesanan</Text>
             </View>
           </View>
-          <Text style={styles.rightArrowWhite}>→</Text>
+          {/* [DIUBAH] Karakter → diganti ikon */}
+          <Ionicons name="arrow-forward" size={22} color="#FFFFFF" />
         </TouchableOpacity>
 
         {/* Tombol Putih: Scan Barcode Produk */}
@@ -116,19 +127,21 @@ export default function BerandaScreen() {
         >
           <View style={styles.mainActionLeft}>
             <View style={styles.blueIconBox}>
-              <Text style={styles.iconInsideBlue}>📷</Text>
+              {/* [DIUBAH] Emoji 📷 diganti ikon scan barcode (sesuai Figma) */}
+              <MaterialCommunityIcons name="barcode-scan" size={22} color="#0052CC" />
             </View>
             <View>
               <Text style={styles.subActionTitle}>Scan Barcode Produk</Text>
               <Text style={styles.subActionDesc}>Cek harga & info stok instan</Text>
             </View>
           </View>
-          <Text style={styles.rightArrowGray}>›</Text>
+          {/* [DIUBAH] Karakter › diganti ikon */}
+          <Ionicons name="chevron-forward" size={20} color="#A0AEC0" />
         </TouchableOpacity>
 
         {/* Judul Seksi: Transaksi Terakhir */}
         <View style={styles.trxHeaderRow}>
-          <Text style={styles.sectionHeading}>Transaksi Terakhir</Text>
+          <Text style={[styles.sectionHeading, styles.sectionHeadingInRow]}>Transaksi Terakhir</Text>
           <TouchableOpacity onPress={() => router.replace('/(app)/transaksi')}>
             <Text style={styles.newTrxBadge}>Lihat Semua</Text>
           </TouchableOpacity>
@@ -155,6 +168,8 @@ export default function BerandaScreen() {
                 <Text style={styles.greenStatusText}>Berhasil</Text>
               </View>
             </View>
+            {/* [DITAMBAHKAN] Garis pemisah seperti di Figma */}
+            <View style={styles.trxDivider} />
             <View style={styles.trxRowBottom}>
               {/* [DIUBAH] jumlah item dan total langsung dari server */}
               <Text style={styles.trxInfoText}>{trx.tanggalPendek}, {trx.jam}  •  {trx.jumlahItem} item</Text>
@@ -267,12 +282,16 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 2,
   },
+  greetingLeft: {
+    flex: 1,
+    paddingRight: 12,
+  },
   greetingSub: {
     fontSize: 12,
     color: '#8C939F',
   },
   greetingName: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '700',
     color: '#1A202C',
     marginTop: 2,
@@ -326,23 +345,31 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   statIconBadge: {
-    fontSize: 14,
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: '#EAF2FF',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   statNumber: {
-    fontSize: 22,
+    fontSize: 26,
     fontWeight: '700',
     color: '#1A202C',
   },
   statFooter: {
     fontSize: 11,
-    color: '#A0AEC0',
+    color: '#8C939F',
     marginTop: 2,
   },
   sectionHeading: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: '#1A202C',
     marginBottom: 10,
+  },
+  sectionHeadingInRow: {
+    marginBottom: 0,
   },
   mainActionButton: {
     backgroundColor: '#0052CC',
@@ -363,8 +390,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   whiteIconBox: {
-    width: 38,
-    height: 38,
+    width: 42,
+    height: 42,
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
     borderRadius: 10,
     justifyContent: 'center',
@@ -404,8 +431,8 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   blueIconBox: {
-    width: 38,
-    height: 38,
+    width: 42,
+    height: 42,
     backgroundColor: '#EAF2FF',
     borderRadius: 10,
     justifyContent: 'center',
@@ -453,6 +480,11 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 6,
+  },
+  trxDivider: {
+    height: 1,
+    backgroundColor: '#EEF2F7',
+    marginBottom: 8,
   },
   trxCodeText: {
     fontSize: 13,
