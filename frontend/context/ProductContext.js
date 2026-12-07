@@ -30,7 +30,12 @@ function dariDatabase(row) {
     kategori: row.kategori,
     sku: row.barcode,
     harga: `Rp${Number(row.harga_jual).toLocaleString('id-ID')}`,
+    hargaAngka: Number(row.harga_jual), // [DITAMBAHKAN] untuk perhitungan
     stok: `${row.stok_terakhir} pcs`,
+    stokAngka: Number(row.stok_terakhir), // [DITAMBAHKAN] untuk deteksi stok menipis
+    // [DITAMBAHKAN - FND-014] batas stok minimum per produk dari database
+    stokMin: row.stok_minimum !== null && row.stok_minimum !== undefined ? Number(row.stok_minimum) : 10,
+    lokasi: row.lokasi || '', // [DITAMBAHKAN - US-12] lokasi freezer dari database
     temp: '-18°C',
     image,
     deskripsi: row.deskripsi || '',
@@ -45,6 +50,8 @@ function keDataServer(p) {
   if (p.sku !== undefined) data.barcode = p.sku;
   if (p.harga !== undefined) data.harga_jual = String(p.harga).replace(/\D/g, '');
   if (p.stok !== undefined) data.stok_terakhir = String(parseInt(p.stok, 10) || 0);
+  if (p.stokMin !== undefined) data.stok_minimum = String(parseInt(p.stokMin, 10) || 0); // [DITAMBAHKAN - FND-014]
+  if (p.lokasi !== undefined && p.lokasi !== '') data.lokasi = p.lokasi; // [DITAMBAHKAN - US-12]
   if (p.deskripsi !== undefined) data.deskripsi = p.deskripsi;
   return data;
 }

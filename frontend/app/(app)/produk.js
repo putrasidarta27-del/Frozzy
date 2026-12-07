@@ -24,16 +24,25 @@ export default function ProdukScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   // State sementara di dalam modal sebelum tombol "Terapkan" ditekan
   const [tempCategory, setTempCategory] = useState('Semua Kategori');
+  // [DITAMBAHKAN - US-12] filter lokasi freezer dari data database
+  const [selectedLokasi, setSelectedLokasi] = useState('Semua Lokasi');
+  const [tempLokasi, setTempLokasi] = useState('Semua Lokasi');
+  // [DITAMBAHKAN - FND-006] menu titik-tiga produk
+  const [menuProduk, setMenuProduk] = useState(null);
 
-  // Daftar kategori sesuai produk sendiri beserta deskripsinya (icon = nama ikon MaterialCommunityIcons)
+  // [DIUBAH] Role Pemilik saja yang boleh menambah/mengubah produk (backend juga menjaga)
+  const bisaKelola = user?.role === 'Pemilik';
+
+  // [DIUBAH - US-12] Kategori & lokasi dibentuk dari data produk (database), bukan hard-code
+  const kategoriUnik = [...new Set(produkList.map((p) => p.kategori).filter(Boolean))];
+  const lokasiUnik = [...new Set(produkList.map((p) => p.lokasi).filter(Boolean))];
+
   const categoriesData = [
     { label: 'Semua Kategori', desc: 'Tampilkan seluruh komoditas', icon: 'view-grid-outline' },
-    { label: 'Frozen Food', desc: 'Nugget, sosis & aneka olahan', icon: 'snowflake' },
-    { label: 'Seafood', desc: 'Fish roll & aneka olahan ikan', icon: 'fish' },
-    { label: 'Daging', desc: 'Bakso sapi & aneka daging', icon: 'food-steak' },
+    ...kategoriUnik.map((k) => ({ label: k, desc: `Produk kategori ${k}`, icon: 'tag-outline' })),
   ];
 
-  // Filter produk berdasarkan pencarian (nama/SKU) DAN kategori yang dipilih
+  // Filter produk berdasarkan pencarian (nama/SKU), kategori, DAN lokasi freezer
   const filteredProduk = produkList.filter((item) => {
     const matchesSearch = 
       item.nama.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -42,7 +51,11 @@ export default function ProdukScreen() {
     const matchesCategory = 
       selectedCategory === 'Semua Kategori' || item.kategori === selectedCategory;
 
-    return matchesSearch && matchesCategory;
+    // [DITAMBAHKAN - US-12]
+    const matchesLokasi =
+      selectedLokasi === 'Semua Lokasi' || item.lokasi === selectedLokasi;
+
+    return matchesSearch && matchesCategory && matchesLokasi;
   });
 
   // Fungsi inisial untuk avatar kanan atas
@@ -103,6 +116,7 @@ export default function ProdukScreen() {
             style={styles.filterButton} 
             onPress={() => {
               setTempCategory(selectedCategory);
+              setTempLokasi(selectedLokasi);
               setModalVisible(true);
             }}
           >
@@ -111,22 +125,29 @@ export default function ProdukScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Indikator Kategori Aktif di Halaman Utama */}
-        {selectedCategory !== 'Semua Kategori' && (
+        {/* Indikator Filter Aktif di Halaman Utama */}
+        {(selectedCategory !== 'Semua Kategori' || selectedLokasi !== 'Semua Lokasi') && (
           <View style={styles.activeFilterBanner}>
-            <Text style={styles.activeFilterText}>Filter Aktif: <Text style={{fontWeight: '700'}}>{selectedCategory}</Text></Text>
-            <TouchableOpacity onPress={() => setSelectedCategory('Semua Kategori')}>
+            <Text style={styles.activeFilterText}>
+              Filter Aktif:{' '}
+              {selectedCategory !== 'Semua Kategori' && <Text style={{fontWeight: '700'}}>{selectedCategory}</Text>}
+              {selectedCategory !== 'Semua Kategori' && selectedLokasi !== 'Semua Lokasi' && ' · '}
+              {selectedLokasi !== 'Semua Lokasi' && <Text style={{fontWeight: '700'}}>{selectedLokasi}</Text>}
+            </Text>
+            <TouchableOpacity onPress={() => { setSelectedCategory('Semua Kategori'); setSelectedLokasi('Semua Lokasi'); }}>
               <Text style={styles.clearFilterText}>Reset Filter</Text>
             </TouchableOpacity>
           </View>
         )}
 
-        {/* Tombol Tambah Produk */}
-        <TouchableOpacity style={styles.addButton} onPress={() => router.push('/(app)/tambah-produk')}>
-          {/* [DIUBAH] Tanda "+" teks diganti ikon supaya rapi dan sejajar */}
-          <MaterialCommunityIcons name="plus" size={20} color="#FFFFFF" />
-          <Text style={styles.addButtonText}>Tambah Produk</Text>
-        </TouchableOpacity>
+        {/* Tombol Tambah Produk — hanya untuk Pemilik */}
+        {bisaKelola && (
+          <TouchableOpacity style={styles.addButton} onPress={() => router.push('/(app)/tambah-produk')}>
+            {/* [DIUBAH] Tanda "+" teks diganti ikon supaya rapi dan sejajar */}
+            <MaterialCommunityIcons name="plus" size={20} color="#FFFFFF" />
+            <Text style={styles.addButtonText}>Tambah Produk</Text>
+          </TouchableOpacity>
+        )}
 
         {/* Status SKU Terdaftar */}
         <View style={styles.statusInfoRow}>
@@ -140,11 +161,12 @@ export default function ProdukScreen() {
           </View>
         </View>
 
-       {/* Daftar Kartu Produk */}
+        {/* Daftar Kartu Produk */}
         {filteredProduk.length > 0 ? (
           filteredProduk.map((item) => {
-            // [DITAMBAHKAN] Tandai stok menipis
-            const stokMenipis = (parseInt(item.stok, 10) || 0) <= BATAS_STOK_MENIPIS;
+            // [DIUBAH - FND-014] batas menipis per produk dari database, bukan hard-code
+            const batas = item.stokMin ?? BATAS_STOK_MENIPIS;
+            const stokMenipis = (item.stokAngka ?? parseInt(item.stok, 10) ?? 0) <= batas;
             return (
             <TouchableOpacity 
               key={item.id} 
@@ -152,12 +174,14 @@ export default function ProdukScreen() {
               onPress={() => router.push({
                 pathname: '/(app)/detail-produk',
                 params: {
+                  id: item.id,
                   nama: item.nama,
                   kategori: item.kategori,
                   sku: item.sku,
                   harga: item.harga,
                   stok: item.stok,
                   temp: item.temp,
+                  lokasi: item.lokasi,
                 }
               })}
               activeOpacity={0.8}
@@ -183,7 +207,11 @@ export default function ProdukScreen() {
               <View style={styles.productInfo}>
                 <View style={styles.productTopRow}>
                   <Text style={styles.productName} numberOfLines={1}>{item.nama}</Text>
-                  <TouchableOpacity onPress={() => alert(`Opsi untuk ${item.nama}`)}>
+                  {/* [DIUBAH - FND-006] menu titik-tiga punya fungsi nyata */}
+                  <TouchableOpacity
+                    onPress={() => setMenuProduk(item)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
                     <MaterialCommunityIcons name="dots-vertical" size={20} color="#94A3B8" />
                   </TouchableOpacity>
                 </View>
@@ -194,6 +222,14 @@ export default function ProdukScreen() {
                   </View>
                   <Text style={styles.skuText}>{item.sku}</Text>
                 </View>
+
+                {/* [DITAMBAHKAN - US-12] lokasi freezer dari database */}
+                {!!item.lokasi && (
+                  <View style={styles.lokasiRow}>
+                    <MaterialCommunityIcons name="snowflake" size={12} color="#0052CC" />
+                    <Text style={styles.lokasiText}>{item.lokasi}</Text>
+                  </View>
+                )}
 
                 <View style={styles.productBottomRow}>
                   <Text style={styles.productPrice}>{item.harga}</Text>
@@ -232,6 +268,7 @@ export default function ProdukScreen() {
               onPress={() => {
                 setSearchQuery('');
                 setSelectedCategory('Semua Kategori');
+                setSelectedLokasi('Semua Lokasi');
               }}
               activeOpacity={0.8}
             >
@@ -275,7 +312,8 @@ export default function ProdukScreen() {
             </View>
 
             {/* Daftar Pilihan Kategori */}
-            <ScrollView showsVerticalScrollIndicator={false} style={{maxHeight: 360}}>
+            <Text style={styles.modalSectionLabel}>Kategori</Text>
+            <ScrollView showsVerticalScrollIndicator={false} style={{maxHeight: 240}}>
               {categoriesData.map((item) => {
                 const isSelected = tempCategory === item.label;
                 return (
@@ -306,11 +344,37 @@ export default function ProdukScreen() {
               })}
             </ScrollView>
 
+            {/* [DITAMBAHKAN - US-12] Pilihan Lokasi Freezer */}
+            <Text style={styles.modalSectionLabel}>Lokasi Freezer</Text>
+            <View style={styles.lokasiChipWrap}>
+              {['Semua Lokasi', ...lokasiUnik].map((lok) => {
+                const aktif = tempLokasi === lok;
+                return (
+                  <TouchableOpacity
+                    key={lok}
+                    style={[styles.lokasiChip, aktif && styles.lokasiChipActive]}
+                    onPress={() => setTempLokasi(lok)}
+                    activeOpacity={0.8}
+                  >
+                    <MaterialCommunityIcons
+                      name={lok === 'Semua Lokasi' ? 'warehouse' : 'snowflake'}
+                      size={13}
+                      color={aktif ? '#FFFFFF' : '#475569'}
+                    />
+                    <Text style={[styles.lokasiChipText, aktif && styles.lokasiChipTextActive]}>{lok}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
             {/* Tombol Aksi Bawah (Reset & Terapkan) */}
             <View style={styles.modalActionRow}>
               <TouchableOpacity
                 style={styles.modalResetBtn}
-                onPress={() => setTempCategory('Semua Kategori')}
+                onPress={() => {
+                  setTempCategory('Semua Kategori');
+                  setTempLokasi('Semua Lokasi');
+                }}
               >
                 <Text style={styles.modalResetText}>Reset</Text>
               </TouchableOpacity>
@@ -319,6 +383,7 @@ export default function ProdukScreen() {
                 style={styles.modalApplyBtn}
                 onPress={() => {
                   setSelectedCategory(tempCategory);
+                  setSelectedLokasi(tempLokasi);
                   setModalVisible(false);
                 }}
               >
@@ -328,6 +393,65 @@ export default function ProdukScreen() {
 
           </View>
         </View>
+      </Modal>
+
+      {/* [DITAMBAHKAN - FND-006] Menu aksi produk (titik-tiga) */}
+      <Modal
+        animationType="fade"
+        transparent
+        visible={!!menuProduk}
+        onRequestClose={() => setMenuProduk(null)}
+      >
+        <TouchableOpacity style={styles.menuOverlay} activeOpacity={1} onPress={() => setMenuProduk(null)}>
+          <View style={styles.menuSheet}>
+            <Text style={styles.menuTitle} numberOfLines={1}>{menuProduk?.nama}</Text>
+            <TouchableOpacity
+              style={styles.menuItem}
+              onPress={() => {
+                const item = menuProduk;
+                setMenuProduk(null);
+                router.push({
+                  pathname: '/(app)/detail-produk',
+                  params: {
+                    id: item.id, nama: item.nama, kategori: item.kategori, sku: item.sku,
+                    harga: item.harga, stok: item.stok, temp: item.temp, lokasi: item.lokasi,
+                  },
+                });
+              }}
+            >
+              <MaterialCommunityIcons name="eye-outline" size={20} color="#334155" />
+              <Text style={styles.menuItemText}>Lihat Detail</Text>
+            </TouchableOpacity>
+
+            {bisaKelola && (
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => {
+                  const item = menuProduk;
+                  setMenuProduk(null);
+                  router.push({ pathname: '/(app)/edit-produk', params: { id: item.id } });
+                }}
+              >
+                <MaterialCommunityIcons name="pencil-outline" size={20} color="#334155" />
+                <Text style={styles.menuItemText}>Edit Produk</Text>
+              </TouchableOpacity>
+            )}
+
+            {bisaKelola && (
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => {
+                  const item = menuProduk;
+                  setMenuProduk(null);
+                  router.push({ pathname: '/(app)/hapus-produk-sukses', params: { id: item.id, nama: item.nama } });
+                }}
+              >
+                <MaterialCommunityIcons name="trash-can-outline" size={20} color="#DC2626" />
+                <Text style={[styles.menuItemText, { color: '#DC2626' }]}>Hapus Produk</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </TouchableOpacity>
       </Modal>
 
       {/* Navigasi Menu Bawah */}
@@ -641,6 +765,86 @@ const styles = StyleSheet.create({
   skuText: {
     fontSize: 10,
     color: '#94A3B8',
+  },
+  // [DITAMBAHKAN - US-12] baris lokasi freezer pada kartu produk
+  lokasiRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 5,
+  },
+  lokasiText: {
+    fontSize: 10,
+    color: '#0052CC',
+    fontWeight: '600',
+  },
+  // [DITAMBAHKAN - US-12] chip lokasi di modal filter
+  modalSectionLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+    marginTop: 14,
+    marginBottom: 8,
+  },
+  lokasiChipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  lokasiChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 16,
+  },
+  lokasiChipActive: {
+    backgroundColor: '#0052CC',
+    borderColor: '#0052CC',
+  },
+  lokasiChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  lokasiChipTextActive: {
+    color: '#FFFFFF',
+  },
+  // [DITAMBAHKAN - FND-006] menu aksi produk
+  menuOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.35)',
+    justifyContent: 'flex-end',
+  },
+  menuSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+    paddingBottom: 34,
+  },
+  menuTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 12,
+  },
+  menuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  menuItemText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#334155',
   },
   productBottomRow: {
     flexDirection: 'row',

@@ -34,9 +34,15 @@ export function ambilDetailTransaksi(token, id) {
 }
 
 // items: [{ id_produk: 3, jumlah: 2 }]
-export function buatTransaksiDiServer(token, metode, items) {
-  return kirimJson('/transaksi', token, {
-    method: 'POST',
-    body: JSON.stringify({ metode, items }),
-  });
+// [DIUBAH - FND-002] kanal opsional: 'Toko' (default) atau 'Online'
+export function buatTransaksiDiServer(token, metode, items, kanal = 'Toko') {
+  return kirimJson('/transaksi', token, { method: 'POST', body: JSON.stringify({ metode, items, kanal }) });
+}
+
+export function buatMidtransDiServer(token, metode, items, bank) {
+  return kirimJson('/api/midtrans/create', token, { method: 'POST', body: JSON.stringify({ metode, items, bank }) });
+}
+
+export function cekStatusMidtrans(token, orderId) {
+  return kirimJson(`/api/midtrans/status/${encodeURIComponent(orderId)}`, token);
 }

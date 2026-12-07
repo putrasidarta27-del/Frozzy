@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import QRCode from 'react-native-qrcode-svg';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,17 +14,21 @@ const angka = (teks) => parseInt(String(teks).replace(/\D/g, ''), 10) || 0;
 export default function PembayaranScreen() {
   const params = useLocalSearchParams();
   const { produkList, refresh: refreshProduk } = useProducts(); // [DIUBAH] tambah refresh
-  const { buatTransaksi } = useTransaksi();
+  const { buatTransaksi, mulaiPembayaranDigital, cekStatusPembayaran, refresh: refreshTransaksi } = useTransaksi();
   const insets = useSafeAreaInsets();
 
   const [metode, setMetode] = useState(METODE_PEMBAYARAN[0].key);
   const [memproses, setMemproses] = useState(false);
+  const [bank, setBank] = useState('bca');
+  const [payment, setPayment] = useState(null);
+  // [DITAMBAHKAN - FND-002] kanal penjualan: toko/offline atau online (manual)
+  const [kanal, setKanal] = useState(params.kanal === 'Online' ? 'Online' : 'Toko');
 
   // Keranjang dikirim dari layar sebelumnya: [{ id_produk, jumlah }]
   let keranjang = [];
   try {
     keranjang = JSON.parse(params.keranjang || '[]');
-  } catch (e) {
+  } catch {
     keranjang = [];
   }
 
@@ -42,8 +48,33 @@ export default function PembayaranScreen() {
   const kurang = baris.filter((b) => b.jumlah > b.stokSaatIni);
   const adaKurang = !memproses && kurang.length > 0;
 
+  const [statusAkhir, setStatusAkhir] = useState(null);
+
+  const periksaStatus = async () => {
+    if (!payment || memproses) return;
+    setMemproses(true);
+    try {
+      const s = await cekStatusPembayaran(payment.order_id);
+      const hasil = s.status_pembayaran || 'Pending';
+      setStatusAkhir(hasil);
+      if (hasil === 'Lunas') {
+        refreshProduk();
+        refreshTransaksi();
+        Alert.alert('Pembayaran berhasil', 'Transaksi sudah Lunas.');
+      } else if (hasil === 'Expired' || hasil === 'Batal' || hasil === 'Gagal') {
+        Alert.alert('Pembayaran tidak berhasil', `Status: ${hasil}. Silakan buat pembayaran baru.`);
+      } else {
+        Alert.alert('Menunggu pembayaran', 'Status masih Pending. Selesaikan pembayaran lalu periksa lagi.');
+      }
+    } catch (e) {
+      Alert.alert('Gagal memeriksa status', e.message);
+    } finally {
+      setMemproses(false);
+    }
+  };
+
   const handleBayar = async () => {
-    if (baris.length === 0 || memproses || adaKurang) return;
+    if (baris.length === 0 || memproses || adaKurang || payment) return;
 
     // [DITAMBAHKAN] Catat stok sebelum dan sesudah untuk layar sukses (Figma hal. 20)
     const stokBerubah = baris.map((b) => ({
@@ -55,10 +86,15 @@ export default function PembayaranScreen() {
 
     setMemproses(true);
     try {
-      const trx = await buatTransaksi(
-        metode,
-        keranjang.map((k) => ({ id_produk: k.id_produk, jumlah: k.jumlah }))
-      );
+      const items = keranjang.map((k) => ({ id_produk: k.id_produk, jumlah: k.jumlah }));
+      if (['QRIS', 'Transfer'].includes(metode)) {
+        const result = await mulaiPembayaranDigital(metode, items, bank);
+        setPayment(result);
+        refreshProduk();
+        setMemproses(false);
+        return;
+      }
+      const trx = await buatTransaksi(metode, items, kanal);
       // Tutup layar penjualan dan pembayaran, supaya keranjang lama tidak tersisa
       if (router.canDismiss()) router.dismissAll();
       router.replace({
@@ -66,7 +102,7 @@ export default function PembayaranScreen() {
         params: { id: trx.id, stok: JSON.stringify(stokBerubah) }, // [DIUBAH] kirim data stok
       });
     } catch (e) {
-      Alert.alert('Transaksi Gagal', e.message);
+      Alert.alert(metode === 'Tunai' ? 'Transaksi Gagal' : 'Pembayaran Gagal', e.message);
       refreshProduk(); // [DITAMBAHKAN] muat ulang stok terbaru supaya kartu defisit akurat
       setMemproses(false);
     }
@@ -172,13 +208,57 @@ export default function PembayaranScreen() {
             <Text style={styles.sectionTitle}>Metode Pembayaran</Text>
           </View>
 
-          {METODE_PEMBAYARAN.map((m) => {
+          {metode === 'Transfer' && !payment && <View style={styles.bankPicker}>
+            <Text style={styles.sumLabel}>Bank Virtual Account</Text>
+            {['bca', 'bni', 'bri', 'mandiri', 'permata'].map((b) => <TouchableOpacity key={b} style={[styles.bankBtn, bank === b && styles.metodeRowAktif]} onPress={() => setBank(b)}><Text>{b.toUpperCase()}</Text></TouchableOpacity>)}
+          </View>}
+          {payment && <View style={styles.paymentBox}>
+            <Text style={styles.sectionTitle}>{metode === 'QRIS' ? 'Scan QRIS' : `Virtual Account ${String(payment.bank || '').toUpperCase()}`}</Text>
+            <Text style={styles.sumLabel}>Total Pembayaran</Text>
+            <Text style={styles.grandValue}>{rupiah(payment.total)}</Text>
+            <Text style={styles.sumLabel}>ID Transaksi {payment.order_id}</Text>
+            {payment.qr_string && <QRCode value={payment.qr_string} size={190} />}
+            {payment.qr_string && <Text style={styles.instruksi}>Minta pelanggan memindai QR Code ini dengan aplikasi pembayaran yang mendukung QRIS.</Text>}
+            {payment.va_number && (
+              <>
+                <Text style={styles.va}>{payment.va_number}</Text>
+                <TouchableOpacity onPress={() => Clipboard.setStringAsync(payment.va_number)}>
+                  <Text style={styles.copy}>Salin Nomor VA</Text>
+                </TouchableOpacity>
+                <Text style={styles.instruksi}>Minta pelanggan mentransfer sesuai nominal ke nomor Virtual Account di atas.</Text>
+              </>
+            )}
+            {payment.expiry_time && <Text style={styles.sumLabel}>Batas waktu: {new Date(payment.expiry_time).toLocaleString('id-ID')}</Text>}
+            <Text style={styles.pending}>Status: {statusAkhir || 'Pending'}</Text>
+            <TouchableOpacity style={[styles.checkBtn, memproses && { opacity: 0.55 }]} onPress={periksaStatus} disabled={memproses}>
+              <Text style={styles.checkText}>{memproses ? 'Memeriksa...' : 'Periksa Status'}</Text>
+            </TouchableOpacity>
+            {statusAkhir === 'Lunas' && (
+              <TouchableOpacity
+                style={styles.checkBtn}
+                onPress={() => {
+                  refreshTransaksi();
+                  if (router.canDismiss()) router.dismissAll();
+                  router.replace('/(app)/transaksi');
+                }}
+              >
+                <Text style={styles.checkText}>Selesai & Lihat Riwayat</Text>
+              </TouchableOpacity>
+            )}
+            {(statusAkhir === 'Expired' || statusAkhir === 'Batal' || statusAkhir === 'Gagal') && (
+              <TouchableOpacity style={styles.ubahBtn} onPress={() => { setPayment(null); setStatusAkhir(null); }}>
+                <Text style={styles.ubahText}>Buat Pembayaran Baru</Text>
+              </TouchableOpacity>
+            )}
+          </View>}
+
+          {!payment && METODE_PEMBAYARAN.map((m) => {
             const aktif = m.key === metode;
             return (
               <TouchableOpacity
                 key={m.key}
                 style={[styles.metodeRow, aktif && styles.metodeRowAktif]}
-                onPress={() => setMetode(m.key)}
+                onPress={() => { setMetode(m.key); setPayment(null); setStatusAkhir(null); }}
                 activeOpacity={0.8}
               >
                 <View style={[styles.metodeIcon, aktif && { backgroundColor: '#0052CC' }]}>
@@ -193,6 +273,35 @@ export default function PembayaranScreen() {
               </TouchableOpacity>
             );
           })}
+
+          {/* [DITAMBAHKAN - FND-002] Pilih kanal penjualan (Toko / Online manual) */}
+          {!payment && (
+            <View style={styles.kanalWrap}>
+              <Text style={styles.kanalLabel}>Kanal Penjualan</Text>
+              <View style={styles.kanalRow}>
+                {[
+                  { key: 'Toko', label: 'Toko / Offline', icon: 'storefront-outline' },
+                  { key: 'Online', label: 'Online (manual)', icon: 'cellphone-link' },
+                ].map((k) => {
+                  const aktif = kanal === k.key;
+                  return (
+                    <TouchableOpacity
+                      key={k.key}
+                      style={[styles.kanalChip, aktif && styles.kanalChipActive]}
+                      onPress={() => setKanal(k.key)}
+                      activeOpacity={0.8}
+                    >
+                      <MaterialCommunityIcons name={k.icon} size={16} color={aktif ? '#FFFFFF' : '#475569'} />
+                      <Text style={[styles.kanalChipText, aktif && styles.kanalChipTextActive]}>{k.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={styles.kanalHint}>
+                Pesanan online dicatat manual. Integrasi marketplace otomatis tidak termasuk.
+              </Text>
+            </View>
+          )}
         </View>
 
         <Text style={styles.catatan}>
@@ -202,14 +311,20 @@ export default function PembayaranScreen() {
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
         <TouchableOpacity
-          style={[styles.bayarBtn, (memproses || baris.length === 0 || adaKurang) && { opacity: 0.55 }]}
+          style={[styles.bayarBtn, (memproses || baris.length === 0 || adaKurang || !!payment) && { opacity: 0.55 }]}
           onPress={handleBayar}
-          disabled={memproses || baris.length === 0 || adaKurang}
+          disabled={memproses || baris.length === 0 || adaKurang || !!payment}
           activeOpacity={0.85}
         >
           <MaterialCommunityIcons name="content-save-outline" size={20} color="#FFFFFF" />
           <Text style={styles.bayarText}>
-            {memproses ? 'Memproses...' : `Simpan Transaksi ${rupiah(totalHarga)}`}
+            {memproses
+              ? 'Memproses...'
+              : payment
+                ? 'Menunggu Pembayaran'
+                : metode === 'Tunai'
+                  ? `Simpan Transaksi ${rupiah(totalHarga)}`
+                  : `Buat Pembayaran ${metode === 'Transfer' ? 'VA' : 'QRIS'} ${rupiah(totalHarga)}`}
           </Text>
         </TouchableOpacity>
 
@@ -271,7 +386,29 @@ const styles = StyleSheet.create({
     justifyContent: 'center', alignItems: 'center',
   },
   metodeLabel: { flex: 1, fontSize: 14, fontWeight: '700', color: '#0F172A' },
+  // [DITAMBAHKAN - FND-002] kanal penjualan
+  kanalWrap: { marginTop: 16 },
+  kanalLabel: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 8 },
+  kanalRow: { flexDirection: 'row', gap: 8 },
+  kanalChip: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#FFFFFF',
+    paddingVertical: 11, borderRadius: 12,
+  },
+  kanalChipActive: { backgroundColor: '#0052CC', borderColor: '#0052CC' },
+  kanalChipText: { fontSize: 12, fontWeight: '700', color: '#475569' },
+  kanalChipTextActive: { color: '#FFFFFF' },
+  kanalHint: { fontSize: 10, color: '#94A3B8', marginTop: 6, lineHeight: 14 },
   catatan: { fontSize: 11, color: '#64748B', lineHeight: 16, textAlign: 'center', paddingHorizontal: 12 },
+  bankPicker: { marginBottom: 12 },
+  bankBtn: { padding: 10, borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 8, marginTop: 6 },
+  paymentBox: { alignItems: 'center', padding: 12, backgroundColor: '#EFF6FF', borderRadius: 12, marginBottom: 12, gap: 10 },
+  va: { fontSize: 24, fontWeight: '700', letterSpacing: 2, color: '#0F172A' },
+  copy: { color: '#0052CC', fontWeight: '700' },
+  pending: { color: '#92400E', textAlign: 'center' },
+  checkBtn: { backgroundColor: '#0052CC', padding: 12, borderRadius: 8 },
+  checkText: { color: '#FFFFFF', fontWeight: '700' },
+  instruksi: { fontSize: 12, color: '#1E3A8A', textAlign: 'center', lineHeight: 17 },
   kurangCard: {
     backgroundColor: '#FEF2F2', borderRadius: 16, padding: 14,
     borderWidth: 1.5, borderColor: '#FCA5A5', marginBottom: 14,

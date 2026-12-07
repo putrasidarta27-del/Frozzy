@@ -1,13 +1,16 @@
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Alert } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useProducts } from '../../context/ProductContext';
+import { useAuth } from '../../context/AuthContext'; // [DITAMBAHKAN]
 
 export default function DetailProdukScreen() {
   const params = useLocalSearchParams();
-  const { produkList, deleteProduct } = useProducts(); // [DIUBAH] tambah deleteProduct
+  const { produkList } = useProducts(); // [DIUBAH] hapus lewat layar sukses
+  const { user } = useAuth(); // [DITAMBAHKAN]
+  const bisaKelola = user?.role === 'Pemilik'; // [DITAMBAHKAN - FND-008]
 
   // Cari produk asli di ProductContext berdasarkan SKU yang diklik
-  const found = produkList.find((p) => p.sku === params.sku);
+  const found = produkList.find((p) => p.sku === params.sku) || produkList.find((p) => p.id === params.id);
 
   // Gambar bisa berupa require() (angka/objek) atau string URL
   const rawImage = found?.image || params.image;
@@ -23,11 +26,13 @@ export default function DetailProdukScreen() {
     harga: found?.harga || params.harga || 'Rp42.000',
     stok: found?.stok || params.stok || '45 pcs',
     temp: found?.temp || params.temp || '-18°C Suhu Beku',
+    // [DITAMBAHKAN - US-12] lokasi freezer dari database
+    lokasi: found?.lokasi || params.lokasi || '',
     deskripsi: found?.deskripsi || params.deskripsi || 'Nugget ayam renyah kemasan 500 gram kualitas premium. Simpan beku di suhu -18°C.',
     image: imageSource,
   };
 
-  // [DIUBAH] Hapus produk sungguhan lalu buka layar sukses
+  // [DIUBAH] Konfirmasi hapus, lalu layar sukses yang melakukan penghapusan nyata
   const handleHapus = () => {
     Alert.alert(
       'Hapus Produk',
@@ -37,14 +42,16 @@ export default function DetailProdukScreen() {
         {
           text: 'Hapus',
           style: 'destructive',
-          // [DIUBAH] Hapus dari server dulu, baru buka layar sukses
-          onPress: async () => {
-            try {
-              if (found?.id) await deleteProduct(found.id);
-              router.replace('/(app)/hapus-produk-sukses');
-            } catch (e) {
-              Alert.alert('Gagal Menghapus', e.message);
+          // [DIUBAH] Buka layar sukses yang memanggil deleteProduct ke server
+          onPress: () => {
+            if (!found?.id) {
+              Alert.alert('Gagal Menghapus', 'Produk tidak dikenali.');
+              return;
             }
+            router.replace({
+              pathname: '/(app)/hapus-produk-sukses',
+              params: { id: found.id, nama: product.nama },
+            });
           },
         },
       ]
@@ -59,9 +66,8 @@ export default function DetailProdukScreen() {
           <Text style={styles.backIcon}>←</Text>
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Detail Produk</Text>
-        <TouchableOpacity onPress={() => alert('Opsi Lainnya')} style={styles.menuButton}>
-          <Text style={styles.menuIcon}>⋮</Text>
-        </TouchableOpacity>
+        {/* [DIUBAH] Tombol titik-tiga palsu dihapus (FND-006) */}
+        <View style={{ width: 34 }} />
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -87,6 +93,14 @@ export default function DetailProdukScreen() {
               <Text style={styles.stockPillText}>Stok: {product.stok}</Text>
             </View>
           </View>
+
+          {/* [DITAMBAHKAN - US-12] Lokasi freezer dari database */}
+          {!!product.lokasi && (
+            <View style={styles.lokasiPill}>
+              <Text style={styles.lokasiPillIcon}>❄️</Text>
+              <Text style={styles.lokasiPillText}>Lokasi: {product.lokasi}</Text>
+            </View>
+          )}
 
           {/* Nama & Harga Produk */}
           <Text style={styles.productName}>{product.nama}</Text>
@@ -119,26 +133,28 @@ export default function DetailProdukScreen() {
 
       </ScrollView>
 
-      {/* Tombol Aksi Bawah */}
-      <View style={styles.footerActionContainer}>
-        <TouchableOpacity 
-          style={styles.editButton} 
-          onPress={() => router.push({ pathname: '/(app)/edit-produk', params: { id: found?.id } })}
-          activeOpacity={0.8}
-        >
-          <Text style={styles.editButtonIcon}>✏️</Text>
-          <Text style={styles.editButtonText}>Edit Data & Harga Produk</Text>
-        </TouchableOpacity>
+      {/* Tombol Aksi Bawah — hanya untuk Pemilik (Pegawai hanya melihat) */}
+      {bisaKelola && (
+        <View style={styles.footerActionContainer}>
+          <TouchableOpacity 
+            style={styles.editButton} 
+            onPress={() => router.push({ pathname: '/(app)/edit-produk', params: { id: found?.id } })}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.editButtonIcon}>✏️</Text>
+            <Text style={styles.editButtonText}>Edit Data & Harga Produk</Text>
+          </TouchableOpacity>
 
-        <TouchableOpacity 
-          style={styles.deleteButton} 
-          onPress={handleHapus}
-          activeOpacity={0.7}
-        >
-          <Text style={styles.deleteButtonIcon}>🗑️</Text>
-          <Text style={styles.deleteButtonText}>Hapus Produk</Text>
-        </TouchableOpacity>
-      </View>
+          <TouchableOpacity 
+            style={styles.deleteButton} 
+            onPress={handleHapus}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.deleteButtonIcon}>🗑️</Text>
+            <Text style={styles.deleteButtonText}>Hapus Produk</Text>
+          </TouchableOpacity>
+        </View>
+      )}
     </View>
   );
 }
@@ -265,6 +281,20 @@ const styles = StyleSheet.create({
     color: '#1D4ED8',
     fontWeight: '600',
   },
+  // [DITAMBAHKAN - US-12] lokasi freezer
+  lokasiPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    backgroundColor: '#EEF2FF',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    marginTop: 10,
+  },
+  lokasiPillIcon: { fontSize: 11 },
+  lokasiPillText: { fontSize: 11, color: '#1D4ED8', fontWeight: '600' },
   productName: {
     fontSize: 18,
     fontWeight: '700',

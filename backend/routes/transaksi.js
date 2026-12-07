@@ -7,7 +7,9 @@ const router = express.Router();
 
 // Pengaturan yang mudah diubah
 const METODE_VALID = ['Tunai', 'QRIS', 'Transfer'];
-const KANAL_TOKO = 1; // kolom kanal_penjualan bertipe angka: 1 = Toko, 0 = Online
+// [DIUBAH - FND-002] Kanal penjualan bisa dipilih: toko/offline atau online (manual).
+// Integrasi API marketplace TIDAK dilakukan; pencatatan online hanya manual.
+const KANAL_VALID = { Toko: 1, Online: 0 };
 const NAMA_KANAL = { 1: 'Toko', 0: 'Online' };
 const MAKS_ITEM = 50;
 
@@ -27,7 +29,7 @@ function keAngka(v) {
 
 const SELECT_HEADER = `
   SELECT t.id_transaksi, t.id_user, t.tgl_transaksi, t.total_transaksi,
-         t.kanal_penjualan, t.metode_transaksi, u.nama AS kasir,
+         t.kanal_penjualan, t.kanal, t.metode_transaksi, t.status_pembayaran, t.order_id_midtrans, u.nama AS kasir,
          (SELECT COALESCE(SUM(d.jumlah_transaksi), 0)
             FROM detail_transaksi d WHERE d.id_transaksi = t.id_transaksi) AS jumlah_item
   FROM transaksi t
@@ -41,7 +43,9 @@ function formatHeader(row) {
     tanggal: row.tgl_transaksi,
     total_transaksi: row.total_transaksi,
     metode: row.metode_transaksi,
-    kanal: NAMA_KANAL[row.kanal_penjualan] ?? 'Toko',
+    status_pembayaran: row.status_pembayaran,
+    order_id_midtrans: row.order_id_midtrans,
+    kanal: row.kanal || NAMA_KANAL[row.kanal_penjualan] || 'Toko',
     kasir: row.kasir,
     id_user: row.id_user,
     jumlah_item: Number(row.jumlah_item),
@@ -83,13 +87,25 @@ router.post('/', async (req, res) => {
     return res.status(400).json({ pesan: `Maksimal ${MAKS_ITEM} jenis produk per transaksi` });
   }
 
+  // [DIUBAH - FND-002] Kanal penjualan opsional; default 'Toko' agar alur lama tetap jalan.
+  const namaKanal = req.body.kanal === undefined ? 'Toko' : String(req.body.kanal).trim();
+  if (!Object.prototype.hasOwnProperty.call(KANAL_VALID, namaKanal)) {
+    return res.status(400).json({ pesan: 'Kanal penjualan harus Toko atau Online' });
+  }
+  const kanalAngka = KANAL_VALID[namaKanal];
+
   // Gabungkan item yang produknya sama
   const gabung = new Map();
   for (const it of mentah) {
     const id = keAngka(it?.id_produk);
     const jumlah = keAngka(it?.jumlah);
-    if (!id || !jumlah) {
-      return res.status(400).json({ pesan: 'Setiap item harus punya id_produk dan jumlah (bilangan bulat lebih dari 0)' });
+    // [DITAMBAHKAN - FND-013] keAngka() sudah menolak 0, negatif, dan non-bulat,
+    // tetapi pesannya diperjelas supaya kesalahan input mudah dipahami.
+    if (!id) {
+      return res.status(400).json({ pesan: 'id_produk harus bilangan bulat lebih dari 0' });
+    }
+    if (!jumlah) {
+      return res.status(400).json({ pesan: 'Jumlah produk harus bilangan bulat lebih dari 0' });
     }
     gabung.set(id, (gabung.get(id) || 0) + jumlah);
   }
@@ -123,8 +139,8 @@ router.post('/', async (req, res) => {
     }
 
     const [hasil] = await conn.query(
-      'INSERT INTO transaksi (id_user, total_transaksi, kanal_penjualan, metode_transaksi) VALUES (?, ?, ?, ?)',
-      [Number(req.user.sub), total, KANAL_TOKO, metode]
+      'INSERT INTO transaksi (id_user, total_transaksi, kanal_penjualan, kanal, metode_transaksi) VALUES (?, ?, ?, ?, ?)',
+      [Number(req.user.sub), total, kanalAngka, namaKanal, metode]
     );
     const idTransaksi = hasil.insertId;
 
@@ -139,8 +155,8 @@ router.post('/', async (req, res) => {
         [jumlah, p.id_produk]
       );
       await conn.query(
-        'INSERT INTO riwayat_stok (id_produk, jumlah_stok, keterangan_stok) VALUES (?, ?, ?)',
-        [p.id_produk, `-${jumlah}`, `Penjualan transaksi #${idTransaksi}`]
+        'INSERT INTO riwayat_stok (id_produk, jumlah_stok, arah, keterangan_stok) VALUES (?, ?, ?, ?)',
+        [p.id_produk, jumlah, 'keluar', `Penjualan transaksi #${idTransaksi}`]
       );
     }
 

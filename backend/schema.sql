@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS `produk` (
   `nama_produk` varchar(100) NOT NULL,
   `harga_jual` int(11) NOT NULL,
   `stok_terakhir` int(11) NOT NULL DEFAULT 0,
+  `stok_minimum` int(11) NOT NULL DEFAULT 10,
   `deskripsi` text DEFAULT NULL,
   `image_url` varchar(255) DEFAULT NULL,
   PRIMARY KEY (`id_produk`),
@@ -52,7 +53,8 @@ CREATE TABLE IF NOT EXISTS `produk` (
   KEY `id_lokasi` (`id_lokasi`),
   KEY `id_kategori` (`id_kategori`),
   CONSTRAINT `produk_ibfk_1` FOREIGN KEY (`id_lokasi`) REFERENCES `lokasi` (`id_lokasi`),
-  CONSTRAINT `produk_ibfk_2` FOREIGN KEY (`id_kategori`) REFERENCES `kategori` (`id_kategori`)
+  CONSTRAINT `produk_ibfk_2` FOREIGN KEY (`id_kategori`) REFERENCES `kategori` (`id_kategori`),
+  CONSTRAINT `chk_produk_stok_positif` CHECK (`stok_terakhir` >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `transaksi` (
@@ -61,10 +63,21 @@ CREATE TABLE IF NOT EXISTS `transaksi` (
   `tgl_transaksi` datetime NOT NULL DEFAULT current_timestamp(),
   `total_transaksi` int(11) NOT NULL,
   `kanal_penjualan` tinyint(1) NOT NULL,
+  `kanal` varchar(10) NOT NULL DEFAULT 'Toko',
   `metode_transaksi` varchar(15) NOT NULL,
+  `order_id_midtrans` varchar(100) DEFAULT NULL,
+  `status_pembayaran` varchar(20) NOT NULL DEFAULT 'Lunas',
+  `midtrans_payment_type` varchar(30) DEFAULT NULL,
+  `midtrans_bank` varchar(30) DEFAULT NULL,
+  `midtrans_va_number` varchar(100) DEFAULT NULL,
+  `midtrans_qr_string` text DEFAULT NULL,
+  `midtrans_expiry_time` datetime DEFAULT NULL,
   PRIMARY KEY (`id_transaksi`),
+  UNIQUE KEY `uq_transaksi_order_midtrans` (`order_id_midtrans`),
   KEY `id_user` (`id_user`),
-  CONSTRAINT `transaksi_ibfk_1` FOREIGN KEY (`id_user`) REFERENCES `users` (`id`)
+  KEY `idx_transaksi_tgl` (`tgl_transaksi`,`status_pembayaran`),
+  CONSTRAINT `transaksi_ibfk_1` FOREIGN KEY (`id_user`) REFERENCES `users` (`id`),
+  CONSTRAINT `chk_transaksi_total_positif` CHECK (`total_transaksi` >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `detail_transaksi` (
@@ -78,7 +91,8 @@ CREATE TABLE IF NOT EXISTS `detail_transaksi` (
   KEY `id_transaksi` (`id_transaksi`),
   KEY `id_produk` (`id_produk`),
   CONSTRAINT `detail_transaksi_ibfk_1` FOREIGN KEY (`id_transaksi`) REFERENCES `transaksi` (`id_transaksi`) ON DELETE CASCADE,
-  CONSTRAINT `detail_transaksi_ibfk_2` FOREIGN KEY (`id_produk`) REFERENCES `produk` (`id_produk`)
+  CONSTRAINT `detail_transaksi_ibfk_2` FOREIGN KEY (`id_produk`) REFERENCES `produk` (`id_produk`),
+  CONSTRAINT `chk_detail_jumlah_positif` CHECK (`jumlah_transaksi` > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `notifikasi` (
@@ -110,12 +124,31 @@ CREATE TABLE IF NOT EXISTS `push_tokens` (
 CREATE TABLE IF NOT EXISTS `riwayat_stok` (
   `id_riwayat` int(11) NOT NULL AUTO_INCREMENT,
   `id_produk` int(11) NOT NULL,
-  `jumlah_stok` varchar(25) NOT NULL,
+  `jumlah_stok` int(11) NOT NULL DEFAULT 0,
+  `arah` varchar(10) NOT NULL DEFAULT 'keluar',
   `tgl_update` datetime NOT NULL DEFAULT current_timestamp(),
   `keterangan_stok` varchar(50) NOT NULL,
   PRIMARY KEY (`id_riwayat`),
   KEY `id_produk` (`id_produk`),
   CONSTRAINT `riwayat_stok_ibfk_1` FOREIGN KEY (`id_produk`) REFERENCES `produk` (`id_produk`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `barang_masuk` (
+  `id_masuk` int(11) NOT NULL AUTO_INCREMENT,
+  `id_produk` int(11) NOT NULL,
+  `id_user` int(11) NOT NULL,
+  `jumlah_masuk` int(11) NOT NULL,
+  `stok_sebelum` int(11) NOT NULL,
+  `stok_sesudah` int(11) NOT NULL,
+  `keterangan` varchar(255) DEFAULT NULL,
+  `tgl_masuk` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id_masuk`),
+  KEY `idx_masuk_produk` (`id_produk`),
+  KEY `idx_masuk_tgl` (`tgl_masuk`),
+  KEY `idx_masuk_user` (`id_user`),
+  CONSTRAINT `fk_masuk_produk` FOREIGN KEY (`id_produk`) REFERENCES `produk` (`id_produk`),
+  CONSTRAINT `fk_masuk_user` FOREIGN KEY (`id_user`) REFERENCES `users` (`id`),
+  CONSTRAINT `chk_masuk_jumlah_positif` CHECK (`jumlah_masuk` > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `password_reset_otps` (

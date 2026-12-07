@@ -139,6 +139,45 @@ export default function BerandaScreen() {
           <Ionicons name="chevron-forward" size={20} color="#A0AEC0" />
         </TouchableOpacity>
 
+        {/* [DITAMBAHKAN - FND-005 & FND-003] Menu khusus Pemilik: Restock & Laporan */}
+        {user?.role === 'Pemilik' && (
+          <>
+            <TouchableOpacity
+              style={styles.subActionButton}
+              onPress={() => router.push('/(app)/barang-masuk')}
+              activeOpacity={0.8}
+            >
+              <View style={styles.mainActionLeft}>
+                <View style={styles.blueIconBox}>
+                  <MaterialCommunityIcons name="tray-arrow-down" size={22} color="#0052CC" />
+                </View>
+                <View>
+                  <Text style={styles.subActionTitle}>Barang Masuk</Text>
+                  <Text style={styles.subActionDesc}>Catat restock & riwayat barang masuk</Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color="#A0AEC0" />
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.subActionButton}
+              onPress={() => router.push('/(app)/laporan')}
+              activeOpacity={0.8}
+            >
+              <View style={styles.mainActionLeft}>
+                <View style={styles.blueIconBox}>
+                  <MaterialCommunityIcons name="chart-line" size={22} color="#0052CC" />
+                </View>
+                <View>
+                  <Text style={styles.subActionTitle}>Laporan Penjualan</Text>
+                  <Text style={styles.subActionDesc}>Omzet harian & mingguan</Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color="#A0AEC0" />
+            </TouchableOpacity>
+          </>
+        )}
+
         {/* Judul Seksi: Transaksi Terakhir */}
         <View style={styles.trxHeaderRow}>
           <Text style={[styles.sectionHeading, styles.sectionHeadingInRow]}>Transaksi Terakhir</Text>

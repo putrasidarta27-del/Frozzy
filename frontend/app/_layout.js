@@ -34,7 +34,14 @@ function Navigator() {
   if (loading) return null;
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
+    <Stack
+      screenOptions={{
+        headerShown: false,
+        // [DIUBAH] Nonaktifkan animasi transisi antarhalaman (instant navigation).
+        // Hanya satu layar tampil pada satu waktu; tidak ada slide/tumpukan.
+        animation: 'none',
+      }}
+    >
       {!token ? (
         <Stack.Screen name="sign-in" options={{ title: 'Login' }} />
       ) : (

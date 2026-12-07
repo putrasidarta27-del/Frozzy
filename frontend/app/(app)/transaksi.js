@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal } from 'react-native';
 import { router } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomNav from '../../components/BottomNav';
@@ -13,6 +13,11 @@ const filterTabs = [
   { key: 'minggu-ini', label: 'Minggu Ini' },
 ];
 
+// [DITAMBAHKAN - FND-006] Pilihan filter lanjutan
+const OPSI_STATUS = ['Semua Status', 'Lunas', 'Pending', 'Batal', 'Expired', 'Gagal'];
+const OPSI_KANAL = ['Semua Kanal', 'Toko', 'Online'];
+const OPSI_METODE = ['Semua Metode', 'Tunai', 'QRIS', 'Transfer'];
+
 // [DITAMBAHKAN] Tanggal WIB (UTC+7) berbentuk 'YYYY-MM-DD'; selisihHari = mundur berapa hari
 const kunciWib = (selisihHari = 0) => {
   const d = new Date(Date.now() + 7 * 60 * 60 * 1000 - selisihHari * 24 * 60 * 60 * 1000);
@@ -24,6 +29,14 @@ const formatRupiah = (angka) => `Rp${Number(angka).toLocaleString('id-ID')}`; //
 export default function TransaksiScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState('semua');
+
+  // [DITAMBAHKAN - FND-006] State filter lanjutan
+  const [modalFilter, setModalFilter] = useState(false);
+  const [filterStatus, setFilterStatus] = useState('Semua Status');
+  const [filterKanal, setFilterKanal] = useState('Semua Kanal');
+  const [filterMetode, setFilterMetode] = useState('Semua Metode');
+
+  const adaFilterAktif = filterStatus !== 'Semua Status' || filterKanal !== 'Semua Kanal' || filterMetode !== 'Semua Metode';
 
   // [DIUBAH] Data dari server; chip periode sekarang benar-benar menyaring
   const { transaksiList } = useTransaksi();
@@ -37,8 +50,18 @@ export default function TransaksiScreen() {
         : activeFilter === 'minggu-ini'
         ? trx.kunciTanggal >= batasMinggu
         : true;
-    return cocokKode && cocokPeriode;
+    // [DITAMBAHKAN - FND-006] filter lanjutan
+    const cocokStatus = filterStatus === 'Semua Status' || (trx.status || 'Lunas') === filterStatus;
+    const cocokKanal = filterKanal === 'Semua Kanal' || (trx.kanal || 'Toko') === filterKanal;
+    const cocokMetode = filterMetode === 'Semua Metode' || trx.metode === filterMetode;
+    return cocokKode && cocokPeriode && cocokStatus && cocokKanal && cocokMetode;
   });
+
+  const resetSemuaFilter = () => {
+    setFilterStatus('Semua Status');
+    setFilterKanal('Semua Kanal');
+    setFilterMetode('Semua Metode');
+  };
 
   return (
     <View style={styles.container}>
@@ -78,12 +101,25 @@ export default function TransaksiScreen() {
             )}
           </View>
           <TouchableOpacity
-            style={styles.filterButton}
-            onPress={() => Alert.alert('Filter', 'Filter lanjutan belum tersedia.')}
+            style={[styles.filterButton, adaFilterAktif && styles.filterButtonActive]}
+            onPress={() => setModalFilter(true)}
           >
-            <MaterialCommunityIcons name="tune-variant" size={20} color="#334155" />
+            <MaterialCommunityIcons name="tune-variant" size={20} color={adaFilterAktif ? '#FFFFFF' : '#334155'} />
           </TouchableOpacity>
         </View>
+
+        {/* [DITAMBAHKAN - FND-006] Penanda filter aktif + reset cepat */}
+        {adaFilterAktif && (
+          <View style={styles.filterAktifRow}>
+            <MaterialCommunityIcons name="filter-variant" size={13} color="#0052CC" />
+            <Text style={styles.filterAktifText} numberOfLines={1}>
+              {[filterStatus, filterKanal, filterMetode].filter((v) => !v.startsWith('Semua')).join(' · ') || 'Filter aktif'}
+            </Text>
+            <TouchableOpacity onPress={resetSemuaFilter} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Text style={styles.filterResetText}>Reset</Text>
+            </TouchableOpacity>
+          </View>
+        )}
 
         {/* Chip Periode */}
         <View style={styles.chipRow}>
@@ -128,14 +164,14 @@ export default function TransaksiScreen() {
                   <Text style={styles.trxCode}>{trx.id}</Text>
                   <Text style={styles.trxDate}>{trx.tanggalPendek}, {trx.jam} WIB</Text>
                 </View>
-                <View style={styles.successBadge}>
-                  <Text style={styles.successText}>Berhasil</Text>
+                <View style={[styles.successBadge, trx.status && trx.status !== 'Lunas' && styles.pendingBadge]}>
+                  <Text style={[styles.successText, trx.status && trx.status !== 'Lunas' && { color: '#B45309' }]}>{trx.status || 'Lunas'}</Text>
                 </View>
               </View>
 
               <View style={styles.trxBottomRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.trxLabel}>Item Pembelian</Text>
+                  <Text style={styles.trxLabel}>{trx.metode}{trx.orderIdMidtrans ? ` · ${trx.orderIdMidtrans}` : ''}</Text>
                   <Text style={styles.trxItems} numberOfLines={1}>
                     {/* [DIUBAH] Sebelumnya hitungItem(trx); sekarang langsung dari server */}
                     {trx.jumlahItem} item
@@ -177,6 +213,68 @@ export default function TransaksiScreen() {
           </View>
         )}
       </ScrollView>
+
+      {/* [DITAMBAHKAN - FND-006] Modal filter lanjutan */}
+      <Modal visible={modalFilter} transparent animationType="slide" onRequestClose={() => setModalFilter(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Filter Lanjutan</Text>
+              <TouchableOpacity onPress={() => setModalFilter(false)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <MaterialCommunityIcons name="close" size={22} color="#334155" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalLabel}>Status Pembayaran</Text>
+            <View style={styles.opsiWrap}>
+              {OPSI_STATUS.map((o) => (
+                <TouchableOpacity
+                  key={o}
+                  style={[styles.opsiChip, filterStatus === o && styles.opsiChipActive]}
+                  onPress={() => setFilterStatus(o)}
+                >
+                  <Text style={[styles.opsiChipText, filterStatus === o && styles.opsiChipTextActive]}>{o}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.modalLabel}>Kanal Penjualan</Text>
+            <View style={styles.opsiWrap}>
+              {OPSI_KANAL.map((o) => (
+                <TouchableOpacity
+                  key={o}
+                  style={[styles.opsiChip, filterKanal === o && styles.opsiChipActive]}
+                  onPress={() => setFilterKanal(o)}
+                >
+                  <Text style={[styles.opsiChipText, filterKanal === o && styles.opsiChipTextActive]}>{o}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.modalLabel}>Metode Pembayaran</Text>
+            <View style={styles.opsiWrap}>
+              {OPSI_METODE.map((o) => (
+                <TouchableOpacity
+                  key={o}
+                  style={[styles.opsiChip, filterMetode === o && styles.opsiChipActive]}
+                  onPress={() => setFilterMetode(o)}
+                >
+                  <Text style={[styles.opsiChipText, filterMetode === o && styles.opsiChipTextActive]}>{o}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.modalResetBtn} onPress={resetSemuaFilter}>
+                <Text style={styles.modalResetText}>Reset</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.modalApplyBtn} onPress={() => setModalFilter(false)}>
+                <Text style={styles.modalApplyText}>Terapkan</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* Navigasi Menu Bawah */}
       <BottomNav active="transaksi" />
@@ -276,6 +374,117 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
+  filterButtonActive: {
+    backgroundColor: '#0052CC',
+    borderColor: '#0052CC',
+  },
+  filterAktifRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#EBF2FF',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    marginBottom: 12,
+  },
+  filterAktifText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#0052CC',
+  },
+  filterResetText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#0052CC',
+    textDecorationLine: 'underline',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 20,
+    paddingBottom: 34,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  modalLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  opsiWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  opsiChip: {
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 16,
+  },
+  opsiChipActive: {
+    backgroundColor: '#0052CC',
+    borderColor: '#0052CC',
+  },
+  opsiChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  opsiChipTextActive: {
+    color: '#FFFFFF',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 24,
+  },
+  modalResetBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  modalResetText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#475569',
+  },
+  modalApplyBtn: {
+    flex: 2,
+    backgroundColor: '#0052CC',
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+  },
+  modalApplyText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
   chipRow: {
     flexDirection: 'row',
     gap: 8,
@@ -362,6 +571,10 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
     color: '#15803D',
+  },
+  pendingBadge: {
+    borderColor: '#FCD34D',
+    backgroundColor: '#FFFBEB',
   },
   trxBottomRow: {
     flexDirection: 'row',

@@ -4,15 +4,19 @@ import { kirimOtpEmail } from '../services/emailService.js';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { pool } from '../db.js';
-import { wajibLogin } from '../middleware/auth.js';
+import { wajibLogin, khususPemilik } from '../middleware/auth.js';
 import { notifPegawaiLogin } from '../services/notifikasiService.js'; // [DITAMBAHKAN]
 
 const router = Router();
 
 // Endpoint Register
+// [DIUBAH - FND-007] Registrasi publik HANYA membuat akun 'Pegawai'.
+// Field `role` dari body diabaikan sepenuhnya supaya tidak ada cara bagi pengguna
+// memilih/membuat akun Pemilik lewat API. Akun Pemilik hanya dibuat lewat
+// mekanisme administrasi (scripts/buat-pemilik.js) atau promosi oleh Pemilik.
 router.post('/register', async (req, res) => {
-  const { nama, email, password, role } = req.body;
-  
+  const { nama, email, password } = req.body;
+
   if (!nama || !email || !password) {
     return res.status(400).json({ pesan: 'Nama, email, dan password wajib diisi' });
   }
@@ -21,9 +25,13 @@ router.post('/register', async (req, res) => {
     return res.status(400).json({ pesan: 'Password minimal 8 karakter' });
   }
 
-  const emailBersih = email.trim().toLowerCase();
-  // Menyesuaikan dengan role Frozzy ('Pemilik' atau 'Pegawai')
-  const userRole = role === 'Pemilik' ? 'Pemilik' : 'Pegawai';
+  const emailBersih = String(email).trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(emailBersih)) {
+    return res.status(400).json({ pesan: 'Format email tidak valid' });
+  }
+
+  // Role selalu 'Pegawai'. Nilai `role` di body sengaja tidak dibaca.
+  const userRole = 'Pegawai';
 
   try {
     const passwordHash = await bcrypt.hash(password, 12);
@@ -356,6 +364,51 @@ router.post('/reset-password', async (req, res) => {
   } catch (e) {
     console.error('Reset password:', e.message);
     return res.status(500).json({ pesan: 'Gagal memperbarui password.' });
+  }
+});
+
+// ==========================================
+// [DITAMBAHKAN - FND-007] Manajemen role oleh Pemilik
+// ==========================================
+// Pemilik dapat mempromosikan Pegawai menjadi Pemilik atau menurunkannya kembali.
+// Pegawai TIDAK bisa mengubah role siapa pun (termasuk dirinya) karena endpoint
+// ini dijaga wajibLogin + khususPemilik.
+router.get('/pengguna', wajibLogin, khususPemilik, async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      'SELECT id, nama, email, role, dibuat_pada FROM users ORDER BY role, nama'
+    );
+    res.json(rows);
+  } catch (e) {
+    console.error('Daftar pengguna:', e.message);
+    res.status(500).json({ pesan: 'Gagal mengambil daftar pengguna' });
+  }
+});
+
+router.put('/pengguna/:id/role', wajibLogin, khususPemilik, async (req, res) => {
+  const idTarget = Number(req.params.id);
+  const roleBaru = String(req.body.role || '').trim();
+
+  if (!Number.isInteger(idTarget) || idTarget <= 0) {
+    return res.status(400).json({ pesan: 'ID pengguna tidak valid' });
+  }
+  if (!['Pemilik', 'Pegawai'].includes(roleBaru)) {
+    return res.status(400).json({ pesan: 'Role harus Pemilik atau Pegawai' });
+  }
+  // Cegah Pemilik menurunkan dirinya sendiri sehingga tidak ada Pemilik tersisa.
+  if (String(idTarget) === String(req.user.sub) && roleBaru !== 'Pemilik') {
+    return res.status(400).json({ pesan: 'Tidak dapat menurunkan role akun sendiri' });
+  }
+
+  try {
+    const [hasil] = await pool.query('UPDATE users SET role = ? WHERE id = ?', [roleBaru, idTarget]);
+    if (hasil.affectedRows === 0) {
+      return res.status(404).json({ pesan: 'Pengguna tidak ditemukan' });
+    }
+    res.json({ pesan: 'Role berhasil diperbarui', id: idTarget, role: roleBaru });
+  } catch (e) {
+    console.error('Ubah role:', e.message);
+    res.status(500).json({ pesan: 'Gagal memperbarui role' });
   }
 });
 

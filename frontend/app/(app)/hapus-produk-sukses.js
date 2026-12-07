@@ -1,11 +1,18 @@
-import { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { router } from 'expo-router';
+import { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useProducts } from '../../context/ProductContext'; // [DITAMBAHKAN]
 
 export default function HapusProdukSuksesScreen() {
   const insets = useSafeAreaInsets();
+  const params = useLocalSearchParams();
+  const { deleteProduct } = useProducts(); // [DITAMBAHKAN]
+
+  // [DITAMBAHKAN - FND-006] Proses hapus sungguhan lewat backend
+  const [status, setStatus] = useState('memproses'); // memproses | sukses | gagal
+  const [pesanGagal, setPesanGagal] = useState('');
 
   // Waktu hapus dibekukan saat layar dibuka
   const [waktu] = useState(() => {
@@ -14,6 +21,51 @@ export default function HapusProdukSuksesScreen() {
     const menit = String(now.getMinutes()).padStart(2, '0');
     return `Hari ini, ${jam}:${menit}`;
   });
+
+  useEffect(() => {
+    let aktif = true;
+    async function hapus() {
+      if (!params.id) {
+        setStatus('gagal');
+        setPesanGagal('Produk tidak dikenali.');
+        return;
+      }
+      try {
+        await deleteProduct(String(params.id));
+        if (aktif) setStatus('sukses');
+      } catch (e) {
+        if (aktif) {
+          setStatus('gagal');
+          setPesanGagal(e?.message || 'Gagal menghapus produk.');
+        }
+      }
+    }
+    hapus();
+    return () => { aktif = false; };
+  }, [params.id, deleteProduct]);
+
+  if (status === 'memproses') {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color="#0052CC" />
+        <Text style={{ marginTop: 14, color: '#64748B' }}>Menghapus produk...</Text>
+      </View>
+    );
+  }
+
+  if (status === 'gagal') {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 }]}>
+        <MaterialCommunityIcons name="alert-circle-outline" size={54} color="#DC2626" />
+        <Text style={styles.title}>Gagal Menghapus Produk</Text>
+        <Text style={styles.subtitle}>{pesanGagal}</Text>
+        <TouchableOpacity style={styles.primaryButton} onPress={() => router.replace('/(app)/produk')} activeOpacity={0.85}>
+          <MaterialCommunityIcons name="arrow-left" size={20} color="#FFFFFF" />
+          <Text style={styles.primaryText}>Kembali ke Katalog</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -41,7 +93,7 @@ export default function HapusProdukSuksesScreen() {
 
         <Text style={styles.title}>Produk Berhasil Dihapus</Text>
         <Text style={styles.subtitle}>
-          Produk telah dihapus secara permanen dari daftar stok katalog Frozzy.
+          Produk{params.nama ? ` "${params.nama}"` : ''} telah dihapus secara permanen dari daftar stok katalog Frozzy.
         </Text>
 
         {/* Kartu Status */}
@@ -51,8 +103,8 @@ export default function HapusProdukSuksesScreen() {
               <MaterialCommunityIcons name="archive-outline" size={24} color="#475569" />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.statusLabel}>STATUS GUDANG</Text>
-              <Text style={styles.statusValue}>Ruang Dingin #02 Terbarui</Text>
+              <Text style={styles.statusLabel}>STATUS KATALOG</Text>
+              <Text style={styles.statusValue}>Produk dihapus dari database</Text>
             </View>
             <View style={styles.syncBadge}>
               <Text style={styles.syncText}>Tersimpan</Text>
@@ -79,8 +131,8 @@ export default function HapusProdukSuksesScreen() {
           <Text style={styles.primaryText}>Kembali ke Katalog</Text>
         </TouchableOpacity>
         <View style={styles.noteRow}>
-          <MaterialCommunityIcons name="lock-outline" size={12} color="#64748B" />
-          <Text style={styles.noteText}>Perubahan tersimpan otomatis di perangkat</Text>
+          <MaterialCommunityIcons name="database-check-outline" size={12} color="#64748B" />
+          <Text style={styles.noteText}>Perubahan tersimpan di database</Text>
         </View>
       </View>
     </View>

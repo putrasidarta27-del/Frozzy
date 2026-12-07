@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'; // [DITAMBAHKAN]
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Alert, ActivityIndicator } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import { useProducts } from '../../context/ProductContext';
 // import { daftarTransaksi, formatRupiah, hitungTotal, hitungItem } from '../../data/transaksiData';
 import { useTransaksi, METODE_PEMBAYARAN } from '../../context/TransaksiContext'; // [DITAMBAHKAN]
 import { BASE_URL } from '../../services/produkService'; // [DITAMBAHKAN]
+import { bagikanStrukPdf, cetakStruk } from '../../utils/struk'; // [DITAMBAHKAN - FND-004]
 
 const formatRupiah = (angka) => `Rp${Number(angka).toLocaleString('id-ID')}`; // [DITAMBAHKAN]
 
@@ -23,6 +24,9 @@ export default function DetailTransaksiScreen() {
   const { transaksiList, ambilDetail } = useTransaksi();
   const [detail, setDetail] = useState(null);
   const [gagal, setGagal] = useState(false);
+  // [DITAMBAHKAN - FND-006] loading state untuk tombol share & print
+  const [sedangBagikan, setSedangBagikan] = useState(false);
+  const [sedangCetak, setSedangCetak] = useState(false);
   const header = transaksiList.find((t) => t.id === params.id);
 
   useEffect(() => {
@@ -56,6 +60,38 @@ export default function DetailTransaksiScreen() {
   const totalItem = trx.items.reduce((s, i) => s + i.qty, 0);
   const ikonMetode = METODE_PEMBAYARAN.find((m) => m.key === trx.metode)?.icon || 'cash'; // [DITAMBAHKAN]
 
+  // [DITAMBAHKAN - FND-004] Bagikan struk sebagai PDF lewat native share (WhatsApp dll.)
+  const handleBagikan = async () => {
+    if (sedangBagikan) return;
+    setSedangBagikan(true);
+    try {
+      const hasil = await bagikanStrukPdf({ ...trx, kasir });
+      if (!hasil.dibagikan) {
+        Alert.alert('Berbagi tidak tersedia', hasil.pesan || 'Perangkat ini tidak mendukung berbagi file.');
+      }
+    } catch (e) {
+      Alert.alert('Gagal membagikan struk', e?.message || 'Terjadi kesalahan saat membuat PDF.');
+    } finally {
+      setSedangBagikan(false);
+    }
+  };
+
+  // [DITAMBAHKAN - FND-006] Cetak / simpan struk sebagai PDF
+  const handleCetak = async () => {
+    if (sedangCetak) return;
+    setSedangCetak(true);
+    try {
+      await cetakStruk({ ...trx, kasir });
+    } catch (e) {
+      // Pengguna menutup dialog print bukan error; hanya tampilkan bila pesan nyata
+      if (e?.message && !/cancel|dismiss/i.test(e.message)) {
+        Alert.alert('Gagal mencetak', e.message);
+      }
+    } finally {
+      setSedangCetak(false);
+    }
+  };
+
   // Pola batang barcode dibuat dari nomor transaksi (hanya tampilan)
   const bars = trx.id.split('').map((c, i) => ({
     w: (c.charCodeAt(0) + i) % 3 + 1,
@@ -75,8 +111,12 @@ export default function DetailTransaksiScreen() {
             <Text style={styles.headerSub}>Nota Digital UMKM</Text>
           </View>
         </View>
-        <TouchableOpacity style={styles.iconBtn} onPress={() => Alert.alert('Bagikan', 'Fitur bagikan nota belum tersedia.')}>
-          <MaterialCommunityIcons name="share-variant-outline" size={22} color="#64748B" />
+        <TouchableOpacity style={styles.iconBtn} onPress={handleBagikan} disabled={sedangBagikan}>
+          {sedangBagikan ? (
+            <ActivityIndicator size="small" color="#0052CC" />
+          ) : (
+            <MaterialCommunityIcons name="share-variant-outline" size={22} color="#64748B" />
+          )}
         </TouchableOpacity>
       </View>
 
@@ -213,8 +253,12 @@ export default function DetailTransaksiScreen() {
 
       {/* Tombol Bawah */}
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-        <TouchableOpacity style={styles.printBtn} onPress={() => Alert.alert('Cetak', 'Printer belum terhubung.')}>
-          <MaterialCommunityIcons name="printer-outline" size={22} color="#0052CC" />
+        <TouchableOpacity style={styles.printBtn} onPress={handleCetak} disabled={sedangCetak}>
+          {sedangCetak ? (
+            <ActivityIndicator size="small" color="#0052CC" />
+          ) : (
+            <MaterialCommunityIcons name="printer-outline" size={22} color="#0052CC" />
+          )}
         </TouchableOpacity>
         <TouchableOpacity style={styles.backBtn} onPress={() => router.replace('/(app)/transaksi')} activeOpacity={0.85}>
           <MaterialCommunityIcons name="history" size={20} color="#FFFFFF" />

@@ -49,14 +49,25 @@ async function ambilIdUser(role = null) {
 }
 
 // Dipanggil setelah stok sebuah produk berubah.
-// Aturan:
+// Aturan (FND-014: batas stok diambil dari produk.stok_minimum, bukan hard-code):
 //  - habis    : stok sesudah = 0 dan sebelum > 0
-//  - menipis  : sebelum > 10 dan sesudah <= 10 dan sesudah > 0
+//  - menipis  : sebelum > batas dan sesudah <= batas dan sesudah > 0
 // Penerima: semua user (Pegawai dan Pemilik).
 export async function notifStok({ idProduk, namaProduk, stokSebelum, stokSesudah }) {
   try {
     const sebelum = Number(stokSebelum);
     const sesudah = Number(stokSesudah);
+
+    // Batas minimum per produk; fallback ke 10 bila kolom kosong/belum ada.
+    let batas = BATAS_STOK;
+    try {
+      const [p] = await pool.query('SELECT stok_minimum FROM produk WHERE id_produk = ?', [idProduk]);
+      if (p[0] && p[0].stok_minimum !== null && p[0].stok_minimum !== undefined) {
+        batas = Number(p[0].stok_minimum);
+      }
+    } catch {
+      // kolom belum ada -> pakai BATAS_STOK
+    }
 
     let jenis = null;
     let judul = '';
@@ -66,7 +77,7 @@ export async function notifStok({ idProduk, namaProduk, stokSebelum, stokSesudah
       jenis = 'stok_habis';
       judul = 'Stok Habis';
       isi = `Stok ${namaProduk} sudah habis.`;
-    } else if (sebelum > BATAS_STOK && sesudah <= BATAS_STOK && sesudah > 0) {
+    } else if (sebelum > batas && sesudah <= batas && sesudah > 0) {
       jenis = 'stok_menipis';
       judul = 'Stok Menipis';
       isi = `Stok ${namaProduk} tersisa ${sesudah}.`;

@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { pool } from '../db.js';
-import { wajibLogin } from '../middleware/auth.js';
+import { wajibLogin, khususPemilik } from '../middleware/auth.js';
 import { notifStok } from '../services/notifikasiService.js'; // [DITAMBAHKAN]
 
 const router = express.Router();
@@ -56,7 +56,7 @@ function keAngka(v) {
 
 const SELECT_PRODUK = `
   SELECT p.id_produk, p.barcode, p.nama_produk, p.harga_jual, p.stok_terakhir,
-         p.deskripsi, p.image_url,
+         p.stok_minimum, p.deskripsi, p.image_url,
          p.id_kategori, k.nama_kategori AS kategori,
          p.id_lokasi, l.nama_lokasi AS lokasi
   FROM produk p
@@ -103,7 +103,8 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /produk : tambah produk (form-data, foto opsional di field "foto")
-router.post('/', terimaFoto, async (req, res) => {
+// [DITAMBAHKAN - FND-008] Hanya Pemilik yang boleh menambah produk.
+router.post('/', khususPemilik, terimaFoto, async (req, res) => {
   const fotoBaru = req.file ? `/uploads/${req.file.filename}` : null;
   const batal = (kode, pesan) => {
     hapusFile(fotoBaru);
@@ -114,11 +115,16 @@ router.post('/', terimaFoto, async (req, res) => {
   const barcode = String(req.body.barcode ?? '').trim();
   const harga = keAngka(req.body.harga_jual);
   const stok = keAngka(req.body.stok_terakhir);
+  // [DITAMBAHKAN - FND-014] batas stok minimum per produk (opsional, default 10)
+  const stokMinimum = req.body.stok_minimum !== undefined && req.body.stok_minimum !== ''
+    ? keAngka(req.body.stok_minimum)
+    : 10;
   const deskripsi = req.body.deskripsi ? String(req.body.deskripsi) : null;
 
   if (!nama || !barcode || harga === null || stok === null) {
     return batal(400, 'Nama produk, barcode, harga jual, dan stok wajib diisi dengan benar');
   }
+  if (stokMinimum === null) return batal(400, 'Stok minimum harus bilangan bulat 0 atau lebih');
   if (nama.length > 100) return batal(400, 'Nama produk maksimal 100 karakter');
   if (barcode.length > 20) return batal(400, 'Barcode maksimal 20 karakter');
 
@@ -131,13 +137,13 @@ router.post('/', terimaFoto, async (req, res) => {
   try {
     await conn.beginTransaction();
     const [hasil] = await conn.query(
-      `INSERT INTO produk (id_lokasi, id_kategori, barcode, nama_produk, harga_jual, stok_terakhir, deskripsi, image_url)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [lokasiId, kategoriId, barcode, nama, harga, stok, deskripsi, fotoBaru]
+      `INSERT INTO produk (id_lokasi, id_kategori, barcode, nama_produk, harga_jual, stok_terakhir, stok_minimum, deskripsi, image_url)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [lokasiId, kategoriId, barcode, nama, harga, stok, stokMinimum, deskripsi, fotoBaru]
     );
     await conn.query(
-      'INSERT INTO riwayat_stok (id_produk, jumlah_stok, keterangan_stok) VALUES (?, ?, ?)',
-      [hasil.insertId, String(stok), 'Stok awal produk baru']
+      'INSERT INTO riwayat_stok (id_produk, jumlah_stok, arah, keterangan_stok) VALUES (?, ?, ?, ?)',
+      [hasil.insertId, stok, 'masuk', 'Stok awal produk baru']
     );
     await conn.commit();
     res.status(201).json(await ambilSatu(hasil.insertId));
@@ -154,7 +160,8 @@ router.post('/', terimaFoto, async (req, res) => {
 });
 
 // PUT /produk/:id : ubah produk (form-data; field yang tidak dikirim tidak berubah)
-router.put('/:id', terimaFoto, async (req, res) => {
+// [DITAMBAHKAN - FND-008] Hanya Pemilik yang boleh mengubah produk.
+router.put('/:id', khususPemilik, terimaFoto, async (req, res) => {
   const fotoBaru = req.file ? `/uploads/${req.file.filename}` : null;
   const batal = (kode, pesan) => {
     hapusFile(fotoBaru);
@@ -170,11 +177,16 @@ router.put('/:id', terimaFoto, async (req, res) => {
   const barcode = b.barcode !== undefined ? String(b.barcode).trim() : lama.barcode;
   const harga = b.harga_jual !== undefined ? keAngka(b.harga_jual) : lama.harga_jual;
   const stok = b.stok_terakhir !== undefined ? keAngka(b.stok_terakhir) : lama.stok_terakhir;
+  // [DITAMBAHKAN - FND-014] stok minimum bisa diubah Pemilik
+  const stokMinimum = b.stok_minimum !== undefined && b.stok_minimum !== ''
+    ? keAngka(b.stok_minimum)
+    : (lama.stok_minimum ?? 10);
   const deskripsi = b.deskripsi !== undefined ? String(b.deskripsi) : lama.deskripsi;
 
   if (!nama || !barcode || harga === null || stok === null) {
     return batal(400, 'Nama produk, barcode, harga jual, dan stok harus diisi dengan benar');
   }
+  if (stokMinimum === null) return batal(400, 'Stok minimum harus bilangan bulat 0 atau lebih');
   if (nama.length > 100) return batal(400, 'Nama produk maksimal 100 karakter');
   if (barcode.length > 20) return batal(400, 'Barcode maksimal 20 karakter');
 
@@ -197,14 +209,14 @@ router.put('/:id', terimaFoto, async (req, res) => {
     await conn.beginTransaction();
     await conn.query(
       `UPDATE produk SET id_lokasi = ?, id_kategori = ?, barcode = ?, nama_produk = ?,
-              harga_jual = ?, stok_terakhir = ?, deskripsi = ?, image_url = ?
+              harga_jual = ?, stok_terakhir = ?, stok_minimum = ?, deskripsi = ?, image_url = ?
        WHERE id_produk = ?`,
-      [lokasiId, kategoriId, barcode, nama, harga, stok, deskripsi, imageUrl, id]
+      [lokasiId, kategoriId, barcode, nama, harga, stok, stokMinimum, deskripsi, imageUrl, id]
     );
     if (selisih !== 0) {
       await conn.query(
-        'INSERT INTO riwayat_stok (id_produk, jumlah_stok, keterangan_stok) VALUES (?, ?, ?)',
-        [id, `${selisih > 0 ? '+' : ''}${selisih}`, 'Penyesuaian stok (edit produk)']
+        'INSERT INTO riwayat_stok (id_produk, jumlah_stok, arah, keterangan_stok) VALUES (?, ?, ?, ?)',
+        [id, Math.abs(selisih), selisih > 0 ? 'masuk' : 'keluar', 'Penyesuaian stok (edit produk)']
       );
     }
     await conn.commit();
@@ -233,7 +245,8 @@ router.put('/:id', terimaFoto, async (req, res) => {
 });
 
 // DELETE /produk/:id : hapus produk
-router.delete('/:id', async (req, res) => {
+// [DITAMBAHKAN - FND-008] Hanya Pemilik yang boleh menghapus produk.
+router.delete('/:id', khususPemilik, async (req, res) => {
   const id = keAngka(req.params.id);
   const lama = id ? await ambilSatu(id) : null;
   if (!lama) return res.status(404).json({ pesan: 'Produk tidak ditemukan' });

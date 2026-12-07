@@ -1,167 +1,176 @@
-# Welcome to your Expo app 👋
+# Frozzy — Sistem Manajemen Inventaris & Penjualan Frozen Food
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Aplikasi mobile (React Native + Expo) dengan backend Node.js/Express dan database MySQL `db_frozzy`.
 
-## Get started
-1. masukan query nya di mysql XAMPP
+> Catatan: `README.md` ini menggantikan panduan lama. Skema database yang **aktif** hanyalah
+> `backend/schema.sql` (+ migration di `backend/migrations/`). File SQL lama telah
+> dipindahkan ke `Aset/Database/arsip/` dan **bukan** panduan instalasi.
 
-DROP DATABASE IF EXISTS db_frozzy;
-CREATE DATABASE db_frozzy CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-USE db_frozzy;
+---
 
--- Tabel User (dengan kolom role sesuai PDM Frozzy)
-CREATE TABLE users (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  nama VARCHAR(100) NOT NULL,
-  email VARCHAR(150) NOT NULL UNIQUE,
-  password_hash VARCHAR(255) NOT NULL,
-  role VARCHAR(15) NOT NULL DEFAULT 'Pegawai', -- 'Pemilik' atau 'Pegawai'
-  dibuat_pada DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
+## 1. Prasyarat
 
--- Tabel Kategori Produk
-CREATE TABLE kategori (
-  id_kategori INT AUTO_INCREMENT PRIMARY KEY,
-  nama_kategori VARCHAR(25) NOT NULL
-);
+- Node.js 18+
+- MySQL / MariaDB (XAMPP disarankan). Nama database: **`db_frozzy`** (bukan `frozzy_db`).
+- Untuk fitur pembayaran: akun Midtrans **Sandbox**.
 
--- Tabel Lokasi Freezer/Gudang
-CREATE TABLE lokasi (
-  id_lokasi INT AUTO_INCREMENT PRIMARY KEY,
-  nama_lokasi VARCHAR(25) NOT NULL
-);
+---
 
--- Tabel Produk
-CREATE TABLE produk (
-  id_produk INT AUTO_INCREMENT PRIMARY KEY,
-  id_lokasi INT NOT NULL,
-  id_kategori INT NOT NULL,
-  barcode VARCHAR(12) NOT NULL UNIQUE,
-  nama_produk VARCHAR(25) NOT NULL,
-  harga_jual INT NOT NULL,
-  stok_terakhir INT NOT NULL DEFAULT 0,
-  FOREIGN KEY (id_lokasi) REFERENCES lokasi(id_lokasi),
-  FOREIGN KEY (id_kategori) REFERENCES kategori(id_kategori)
-);
+## 2. Setup Database
 
--- Tabel Transaksi Penjualan
-CREATE TABLE transaksi (
-  id_transaksi INT AUTO_INCREMENT PRIMARY KEY,
-  id_user INT NOT NULL,
-  tgl_transaksi DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  total_transaksi INT NOT NULL,
-  kanal_penjualan BOOLEAN NOT NULL, -- 1: Offline, 0: Online/Marketplace
-  metode_transaksi VARCHAR(15) NOT NULL, -- 'Tunai' atau 'Transfer'
-  FOREIGN KEY (id_user) REFERENCES users(id)
-);
+Semua perintah dijalankan dari folder `backend/`.
 
--- Tabel Detail Transaksi
-CREATE TABLE detail_transaksi (
-  id_detail INT AUTO_INCREMENT PRIMARY KEY,
-  id_transaksi INT NOT NULL,
-  id_produk INT NOT NULL,
-  jumlah_transaksi INT NOT NULL,
-  harga_satuan INT NOT NULL,
-  subtotal INT NOT NULL,
-  FOREIGN KEY (id_transaksi) REFERENCES transaksi(id_transaksi) ON DELETE CASCADE,
-  FOREIGN KEY (id_produk) REFERENCES produk(id_produk)
-);
-
--- Tabel Riwayat Stok
-CREATE TABLE riwayat_stok (
-  id_riwayat INT AUTO_INCREMENT PRIMARY KEY,
-  id_produk INT NOT NULL,
-  jumlah_stok VARCHAR(25) NOT NULL,
-  tgl_update DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  keterangan_stok VARCHAR(50) NOT NULL, -- Contoh: 'Stok masuk (restock)' atau 'Penjualan offline'
-  FOREIGN KEY (id_produk) REFERENCES produk(id_produk) ON DELETE CASCADE
-);
-
--- Tabel Push Tokens (Bawaan Modul Praktikum)
-CREATE TABLE push_tokens (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  user_id INT NOT NULL,
-  expo_push_token VARCHAR(255) NOT NULL UNIQUE,
-  dibuat_pada DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  diperbarui_pada DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-);
-
-2. lalu buat akun agar bisa masuk
-lewat postman (POST /auth/register)
-http://localhost:3000/auth/register
-(jangan lupa menggunakan body dan json)
-kemudian buat akun agar bisa masuk ke sql
-{
-  "nama": "Dawwas Pemilik",
-  "email": "dawwas@frozzy.com",
-  "password": "password123",
-  "role": "Pemilik"
-}
-
-3. test login (opsional)
-
-4. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-
-
-5. jalankan backend
-'''
-npm run dev
-'''
-
-6. jalankan frontend
-
-   ```bash
-   npm install
-
-   npx expo install expo-secure-store
-
-   npx expo start -c
-
-   atau
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+### 2a. Buat database & struktur (instalasi baru)
 
 ```bash
-npm run reset-project
+mysql -u root -e "CREATE DATABASE IF NOT EXISTS db_frozzy CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+mysql -u root db_frozzy < schema.sql
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+`backend/schema.sql` bersifat idempotent (`CREATE TABLE IF NOT EXISTS`) dan tidak menghapus data.
+Catatan: `schema.sql` sudah memuat `CREATE DATABASE IF NOT EXISTS db_frozzy` + `USE db_frozzy`
+di dalamnya, sehingga argumen nama database pada perintah import boleh dihilangkan.
 
-### Other setup steps
+### 2b. Database yang sudah berjalan (upgrade)
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Terapkan migration secara berurutan. **Selalu backup dulu:**
 
-## Learn more
+```bash
+mysqldump -u root db_frozzy > ../backup/db_frozzy_sebelum_migration.sql
+mysql -u root db_frozzy < migrations/001_penyesuaian_srs.sql
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+Rollback tersedia di `migrations/001_rollback.sql` (lihat peringatan di dalamnya).
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+Migration `001` menambahkan:
+- `produk.stok_minimum` (batas stok menipis per produk)
+- `riwayat_stok.jumlah_stok` → `INT` dan kolom `arah` (`masuk`/`keluar`)
+- tabel `barang_masuk` (restock)
+- `transaksi.kanal` (`Toko`/`Online`) + indeks laporan
+- CHECK constraint: stok ≥ 0, jumlah detail > 0, total ≥ 0
 
-## Join the community
+### 2c. Data awal kategori & lokasi (opsional)
 
-Join our community of developers creating universal apps.
+```sql
+USE db_frozzy;
+INSERT INTO kategori (nama_kategori) VALUES ('Frozen Food'), ('Seafood'), ('Daging'), ('Dimsum & Pau'), ('Sayuran & Olahan');
+INSERT INTO lokasi (nama_lokasi) VALUES ('Freezer Zone A-02'), ('Chiller B-03 (Depan)');
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+---
+
+## 3. Konfigurasi Backend
+
+Salin `backend/.env.example` ke `backend/.env` lalu isi:
+
+```
+DB_HOST=localhost
+DB_USER=root
+DB_PASSWORD=
+DB_NAME=db_frozzy
+JWT_SECRET=ganti-dengan-rahasia-panjang
+MIDTRANS_SERVER_KEY=SB-Mid-server-xxxxxxxx   # key SANDBOX
+MIDTRANS_CLIENT_KEY=SB-Mid-client-xxxxxxxx   # opsional (Core API tidak memakainya)
+MIDTRANS_IS_PRODUCTION=false
+```
+
+Aturan keamanan:
+- `MIDTRANS_SERVER_KEY` **hanya** di backend. Jangan pernah dikirim/di-log.
+- Mode Sandbox: key berawalan `SB-Mid-server-` dan `MIDTRANS_IS_PRODUCTION=false`.
+- `.env` tidak boleh di-commit.
+
+Install & jalankan:
+
+```bash
+cd backend
+npm install
+npm run dev        # atau: npm start
+```
+
+Server berjalan di `http://localhost:3000`. Log startup hanya menampilkan mode & panjang key, bukan nilainya.
+
+---
+
+## 4. Akun & Role
+
+- **Registrasi publik hanya membuat akun `Pegawai`.** Field `role` pada body register diabaikan.
+- **Akun `Pemilik`** dibuat lewat mekanisme administrasi aman:
+
+```bash
+cd backend
+node scripts/buat-pemilik.js owner@frozzy.id "PasswordKuat123!" "Nama Pemilik"
+```
+
+Atau promosikan Pegawai lewat endpoint `PUT /auth/pengguna/:id/role` (hanya bisa dipanggil oleh Pemilik).
+
+Registrasi Pegawai via API (role otomatis Pegawai):
+
+```
+POST http://localhost:3000/auth/register
+Content-Type: application/json
+
+{ "nama": "Kasir Satu", "email": "kasir@frozzy.id", "password": "password123" }
+```
+
+Login:
+
+```
+POST http://localhost:3000/auth/login
+{ "email": "owner@frozzy.id", "password": "PasswordKuat123!" }
+```
+
+---
+
+## 5. Menjalankan Frontend
+
+```bash
+cd frontend
+npm install
+npx expo start
+```
+
+Tambahkan ke `frontend/.env`:
+
+```
+EXPO_PUBLIC_API_URL=http://<IP-LAN-KOMPUTER>:3000
+```
+
+Gunakan IP LAN (bukan `localhost`) bila menjalankan di HP/emulator agar bisa menghubungi backend.
+
+---
+
+## 6. Ringkasan Hak Akses
+
+| Aksi | Pegawai | Pemilik |
+|---|---|---|
+| Login | ✅ | ✅ |
+| Lihat produk & katalog | ✅ | ✅ |
+| Tambah/ubah/hapus produk | ❌ (403) | ✅ |
+| Buat transaksi (tunai/QRIS/transfer) | ✅ | ✅ |
+| Lihat transaksi | miliknya | semua |
+| Restock / barang masuk | ❌ (403) | ✅ |
+| Laporan penjualan | ❌ (403) | ✅ |
+| Kelola role pengguna | ❌ (403) | ✅ |
+
+---
+
+## 7. Pengujian Backend
+
+Skrip uji (butuh backend berjalan):
+
+```bash
+cd backend
+node scripts/uji-p0.js      # role, hak akses produk, integritas stok & konkurensi
+node scripts/uji-p1.js      # restock & laporan penjualan
+node scripts/uji-ui-kontrak.js # kontrak JSON yang dipakai layar frontend (restock/laporan)
+node scripts/uji-endpoint.js# alur Midtrans QRIS/VA + tunai
+node scripts/uji-webhook.js <ORDER_ID> settlement accept   # webhook & idempotensi
+```
+
+---
+
+## 8. Catatan Tambahan
+
+- QRIS memakai Midtrans Core API `payment_type: qris`; Transfer memakai `bank_transfer` (VA). Keduanya **bukan** Snap.
+- Transaksi digital berstatus `Pending` sampai webhook/status endpoint mengonfirmasi `Lunas`. Stok hanya berkurang sekali saat `Lunas`.
+- Transaksi non-Lunas (Pending/Batal/Expired/Gagal) tidak dihitung di laporan.

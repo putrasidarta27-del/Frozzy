@@ -5,6 +5,8 @@ import {
   ambilSemuaTransaksi,
   ambilDetailTransaksi,
   buatTransaksiDiServer,
+  buatMidtransDiServer,
+  cekStatusMidtrans,
 } from '../services/transaksiService';
 
 const TransaksiContext = createContext();
@@ -14,7 +16,7 @@ const TransaksiContext = createContext();
 export const METODE_PEMBAYARAN = [
   { key: 'Tunai', label: 'Tunai', icon: 'cash' },
   { key: 'QRIS', label: 'QRIS', icon: 'qrcode-scan' },
-  { key: 'Transfer', label: 'Transfer', icon: 'bank-transfer' },
+  { key: 'Transfer', label: 'Transfer Bank', icon: 'bank-transfer' },
 ];
 
 const BULAN_PENDEK = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
@@ -51,6 +53,8 @@ function dariServer(row) {
     jam: w.jam,
     kunciTanggal: w.kunciTanggal,
     metode: row.metode,
+    status: row.status_pembayaran,
+    orderIdMidtrans: row.order_id_midtrans,
     kanal: row.kanal,
     kasir: row.kasir,
     total: row.total_transaksi,
@@ -94,8 +98,9 @@ export function TransaksiProvider({ children }) {
   }, [muatTransaksi]);
 
   // Simpan penjualan. items: [{ id_produk, jumlah }]. Mengembalikan transaksi lengkap.
-  const buatTransaksi = async (metode, items) => {
-    const row = await buatTransaksiDiServer(token, metode, items);
+  // [DIUBAH - FND-002] kanal: 'Toko' (default) atau 'Online'
+  const buatTransaksi = async (metode, items, kanal = 'Toko') => {
+    const row = await buatTransaksiDiServer(token, metode, items, kanal);
     const trx = dariServer(row);
     setTransaksiList((prev) => [trx, ...prev]);
     refreshProduk(); // stok di katalog ikut diperbarui
@@ -103,6 +108,9 @@ export function TransaksiProvider({ children }) {
   };
 
   // Ambil satu transaksi lengkap dengan itemnya (untuk nota)
+  const mulaiPembayaranDigital = (metode, items, bank) => buatMidtransDiServer(token, metode, items, bank);
+  const cekStatusPembayaran = (orderId) => cekStatusMidtrans(token, orderId);
+
   const ambilDetail = async (idTransaksi) => {
     const row = await ambilDetailTransaksi(token, idTransaksi);
     return dariServer(row);
@@ -110,7 +118,7 @@ export function TransaksiProvider({ children }) {
 
   return (
     <TransaksiContext.Provider
-      value={{ transaksiList, loading, refresh: muatTransaksi, buatTransaksi, ambilDetail }}
+      value={{ transaksiList, loading, refresh: muatTransaksi, buatTransaksi, mulaiPembayaranDigital, cekStatusPembayaran, ambilDetail }}
     >
       {children}
     </TransaksiContext.Provider>
