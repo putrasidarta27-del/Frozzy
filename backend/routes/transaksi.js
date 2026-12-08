@@ -57,9 +57,11 @@ async function ambilDetail(id) {
   if (!h[0]) return null;
   const [items] = await pool.query(
     `SELECT d.id_produk, p.barcode, p.nama_produk, d.jumlah_transaksi AS jumlah,
-            d.harga_satuan, d.subtotal, p.image_url
+            d.harga_satuan, d.subtotal, p.image_url,
+            l.kode_lokasi, l.nama_lokasi AS lokasi, l.nama_freezer, l.kode_rak
      FROM detail_transaksi d
      JOIN produk p ON p.id_produk = d.id_produk
+     LEFT JOIN lokasi l ON l.id_lokasi = p.id_lokasi
      WHERE d.id_transaksi = ?
      ORDER BY d.id_detail`,
     [id]

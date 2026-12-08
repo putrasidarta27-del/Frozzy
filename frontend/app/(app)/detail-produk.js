@@ -28,6 +28,10 @@ export default function DetailProdukScreen() {
     temp: found?.temp || params.temp || '-18°C Suhu Beku',
     // [DITAMBAHKAN - US-12] lokasi freezer dari database
     lokasi: found?.lokasi || params.lokasi || '',
+    // [DITAMBAHKAN - Fitur Lokasi] kode rak (FZ-A02-R01) + rincian freezer/rak
+    kodeLokasi: found?.kodeLokasi || params.kodeLokasi || '',
+    namaFreezer: found?.namaFreezer || '',
+    kodeRak: found?.kodeRak || '',
     deskripsi: found?.deskripsi || params.deskripsi || 'Nugget ayam renyah kemasan 500 gram kualitas premium. Simpan beku di suhu -18°C.',
     image: imageSource,
   };
@@ -94,11 +98,21 @@ export default function DetailProdukScreen() {
             </View>
           </View>
 
-          {/* [DITAMBAHKAN - US-12] Lokasi freezer dari database */}
-          {!!product.lokasi && (
+          {/* [DITAMBAHKAN - US-12] [DIUBAH - Fitur Lokasi] lokasi rak dari database */}
+          {!!(product.kodeLokasi || product.lokasi) && (
             <View style={styles.lokasiPill}>
               <Text style={styles.lokasiPillIcon}>❄️</Text>
-              <Text style={styles.lokasiPillText}>Lokasi: {product.lokasi}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.lokasiPillText}>
+                  Lokasi: {product.kodeLokasi || product.lokasi}
+                </Text>
+                {/* Rincian posisi fisik supaya pegawai cepat menemukan barang */}
+                {(!!product.namaFreezer || !!product.kodeRak) && (
+                  <Text style={styles.lokasiPillSub}>
+                    Freezer {product.namaFreezer || '-'} · Rak {product.kodeRak || '-'}
+                  </Text>
+                )}
+              </View>
             </View>
           )}
 
@@ -295,6 +309,8 @@ const styles = StyleSheet.create({
   },
   lokasiPillIcon: { fontSize: 11 },
   lokasiPillText: { fontSize: 11, color: '#1D4ED8', fontWeight: '600' },
+  // [DITAMBAHKAN - Fitur Lokasi] rincian freezer & rak di bawah kode lokasi
+  lokasiPillSub: { fontSize: 10, color: '#475569', marginTop: 1 },
   productName: {
     fontSize: 18,
     fontWeight: '700',

@@ -4,7 +4,19 @@
 //
 // Struk memuat: nomor transaksi, tanggal, produk, jumlah, harga satuan, total,
 // metode pembayaran, dan nama kasir.
+//
+// Catatan Android & iOS (SDK 58):
+//   - expo-print  : Print.printToFileAsync({ html }) -> file PDF di cache.
+//   - expo-sharing: Sharing.isAvailableAsync() & Sharing.shareAsync(uri, opsi).
+//     Opsi mimeType dipakai Android, UTI dipakai iOS.
+//     Berbagi file LOKAL tidak didukung di web (lihat dokumentasi Expo).
+//
+// [DIUBAH - Fitur Share Struk] Semua fungsi di bawah sekarang:
+//   - tidak pernah melempar error ke layar tanpa pesan yang bisa dibaca,
+//   - mengembalikan { ok, uri, dibagikan, pesan } yang seragam,
+//   - memakai opsi share yang valid untuk kedua platform (UTI & mimeType).
 
+import { Platform } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 
@@ -24,7 +36,10 @@ export function buatHtmlStruk(trx) {
     .map(
       (i) => `
       <tr>
-        <td class="nama">${escapeHtml(i.nama)}</td>
+        <td class="nama">
+          ${escapeHtml(i.nama)}
+          ${i.kodeLokasi ? `<div class="lokasi">Lokasi: ${escapeHtml(i.kodeLokasi)}</div>` : ''}
+        </td>
         <td class="num">${i.qty}</td>
         <td class="num">${rupiah(i.harga)}</td>
         <td class="num">${rupiah(i.subtotal ?? i.qty * i.harga)}</td>
@@ -49,9 +64,10 @@ export function buatHtmlStruk(trx) {
       .meta td:first-child { color: #64748B; width: 110px; }
       table.items { width: 100%; border-collapse: collapse; margin-top: 6px; }
       table.items th { text-align: left; font-size: 10px; color: #64748B; border-bottom: 1px solid #CBD5E1; padding: 4px 2px; }
-      table.items td { padding: 4px 2px; font-size: 11px; border-bottom: 1px solid #F1F5F9; }
-      td.num, th.num { text-align: right; }
+      table.items td { padding: 4px 2px; font-size: 11px; border-bottom: 1px solid #F1F5F9; vertical-align: top; }
+      td.num, th.num { text-align: right; white-space: nowrap; }
       td.nama { max-width: 150px; }
+      .lokasi { color: #64748B; font-size: 9px; margin-top: 1px; }
       .total { display: flex; justify-content: space-between; margin-top: 10px; font-size: 13px; font-weight: bold; }
       .footer { text-align: center; color: #64748B; font-size: 10px; margin-top: 16px; }
     </style>
@@ -83,27 +99,87 @@ export function buatHtmlStruk(trx) {
 </html>`;
 }
 
-// Buat PDF lalu buka share sheet native. Mengembalikan { ok, uri, dibagikan }.
-export async function bagikanStrukPdf(trx) {
-  const html = buatHtmlStruk(trx);
-  const { uri } = await Print.printToFileAsync({ html });
+// Nama file PDF yang enak dibaca: struk-TRX-20261118-001.pdf
+function namaFileStruk(trx) {
+  const bersih = String(trx?.id || 'transaksi').replace(/[^A-Za-z0-9_-]/g, '-');
+  return `struk-${bersih}.pdf`;
+}
 
-  const tersedia = await Sharing.isAvailableAsync();
-  if (!tersedia) {
-    return { ok: true, uri, dibagikan: false, pesan: 'Perangkat ini tidak mendukung berbagi file.' };
+// Berbagi tidak tersedia di web untuk file lokal (dokumentasi Expo).
+export async function bisaBagikanStruk() {
+  if (Platform.OS === 'web') return false;
+  return Sharing.isAvailableAsync();
+}
+
+// Buat PDF lalu buka share sheet native. Mengembalikan { ok, uri, dibagikan, pesan }.
+// Tidak melempar error: kegagalan dikembalikan sebagai pesan agar layar bisa
+// menampilkannya lewat Alert tanpa perlu try/catch tambahan.
+export async function bagikanStrukPdf(trx) {
+  if (!trx) {
+    return { ok: false, dibagikan: false, uri: null, pesan: 'Data transaksi tidak ditemukan.' };
   }
 
-  await Sharing.shareAsync(uri, {
-    mimeType: 'application/pdf',
-    dialogTitle: `Bagikan struk ${trx.id}`,
-    UTI: 'com.adobe.pdf',
-  });
-  return { ok: true, uri, dibagikan: true };
+  // Web: berbagi file lokal tidak didukung, jadi buat PDF saja (dialog print browser).
+  if (Platform.OS === 'web') {
+    try {
+      const { uri } = await Print.printToFileAsync({ html: buatHtmlStruk(trx) });
+      return {
+        ok: true,
+        uri,
+        dibagikan: false,
+        pesan: 'Berbagi file belum tersedia di browser. Struk disimpan sebagai PDF.',
+      };
+    } catch (e) {
+      return { ok: false, dibagikan: false, uri: null, pesan: pesanError(e) };
+    }
+  }
+
+  const bisa = await Sharing.isAvailableAsync();
+  if (!bisa) {
+    return {
+      ok: false,
+      uri: null,
+      dibagikan: false,
+      pesan: 'Perangkat ini tidak mendukung berbagi file.',
+    };
+  }
+
+  try {
+    const { uri } = await Print.printToFileAsync({ html: buatHtmlStruk(trx) });
+    await Sharing.shareAsync(uri, {
+      // Android memakai mimeType, iOS memakai UTI. Keduanya dipasang agar
+      // share sheet menampilkan aplikasi yang tepat di dua platform.
+      mimeType: 'application/pdf',
+      UTI: 'com.adobe.pdf',
+      dialogTitle: `Bagikan struk ${trx.id || ''}`.trim(),
+    });
+    return { ok: true, uri, dibagikan: true, namaFile: namaFileStruk(trx) };
+  } catch (e) {
+    // Pengguna menutup share sheet bukan kegagalan nyata.
+    if (/cancel|dismiss/i.test(e?.message || '')) {
+      return { ok: true, uri: null, dibagikan: false, pesan: 'Berbagi struk dibatalkan.' };
+    }
+    return { ok: false, uri: null, dibagikan: false, pesan: pesanError(e) };
+  }
 }
 
 // Cetak / simpan struk menjadi PDF lewat dialog print sistem.
 export async function cetakStruk(trx) {
-  const html = buatHtmlStruk(trx);
-  await Print.printAsync({ html });
-  return { ok: true };
+  if (!trx) {
+    return { ok: false, pesan: 'Data transaksi tidak ditemukan.' };
+  }
+  try {
+    await Print.printAsync({ html: buatHtmlStruk(trx) });
+    return { ok: true };
+  } catch (e) {
+    // Di iOS menutup dialog print menolak promise; itu bukan error.
+    if (/cancel|dismiss/i.test(e?.message || '')) return { ok: true, dibatalkan: true };
+    return { ok: false, pesan: pesanError(e) };
+  }
+}
+
+// Ubah error teknis jadi kalimat yang bisa dibaca pengguna.
+function pesanError(e) {
+  if (Platform.OS === 'web') return 'Struk belum bisa dibuat di browser.';
+  return e?.message || 'Terjadi kesalahan saat membuat PDF struk. Silakan coba lagi.';
 }

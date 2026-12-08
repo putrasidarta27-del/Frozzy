@@ -3,15 +3,19 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert,
 import { router, useLocalSearchParams } from 'expo-router'; // [DIUBAH]
 import * as ImagePicker from 'expo-image-picker';
 import { useProducts } from '../../context/ProductContext';
+import { gabungKodeLokasi, kodeLokasiValid, CONTOH_KODE_LOKASI } from '../../utils/lokasi'; // [DITAMBAHKAN - Fitur Lokasi]
 
 export default function TambahProdukScreen() {
-  const { addProduct } = useProducts();
+  const { addProduct, produkList } = useProducts(); // [DIUBAH] tambah produkList untuk saran freezer
 
   const [namaProduk, setNamaProduk] = useState('');
   const [kategori, setKategori] = useState('Pilih Kategori');
   const [barcode, setBarcode] = useState('');
   const [harga, setHarga] = useState('');
   const [stok, setStok] = useState('');
+  // [DITAMBAHKAN - Fitur Lokasi] lokasi rak penyimpanan produk
+  const [freezer, setFreezer] = useState('');
+  const [rak, setRak] = useState('R01');
   const [imageUri, setImageUri] = useState(null);
   const [menyimpan, setMenyimpan] = useState(false); // [DITAMBAHKAN]
 
@@ -28,6 +32,12 @@ export default function TambahProdukScreen() {
 
   const [modalKategoriVisible, setModalKategoriVisible] = useState(false);
   const daftarKategori = ['Frozen Food', 'Seafood', 'Daging', 'Dimsum & Pau', 'Sayuran & Olahan'];
+
+  // [DITAMBAHKAN - Fitur Lokasi] saran nama freezer diambil dari produk yang sudah ada
+  const saranFreezer = [...new Set(produkList.map((p) => p.namaFreezer).filter(Boolean))];
+
+  // Pratinjau kode lokasi yang akan disimpan, mis. FZ-A01-R01
+  const kodeLokasi = gabungKodeLokasi(freezer, rak);
 
   // Batas ukuran foto sesuai teks di UI (maksimal 3MB)
   const MAX_FILE_SIZE = 3 * 1024 * 1024;
@@ -91,23 +101,44 @@ export default function TambahProdukScreen() {
     ]);
   };
 
+  // [DIUBAH - Fitur Lokasi] Bentuk data produk baru dari isi form.
+  // [DIUBAH] id & sku cadangan dibuat SEKALI lewat useState dengan initializer
+  // malas (fungsi), sehingga Date.now()/Math.random() tidak dijalankan saat
+  // render dan layar tetap murni (aturan react-hooks/purity).
+  const [idProdukBaru] = useState(() => String(Date.now()));
+  const [skuCadangan] = useState(() => `SKU-${Math.floor(1000 + Math.random() * 9000)}`);
+
+  const buatDataProdukBaru = () => ({
+    id: idProdukBaru, // id sementara; id asli dari database diberikan server
+    nama: namaProduk,
+    kategori,
+    sku: barcode.trim() || skuCadangan, // [DIUBAH] tambah trim()
+    harga: `Rp${parseInt(harga).toLocaleString('id-ID')}`,
+    stok: `${stok} pcs`,
+    kodeLokasi,
+    temp: '-18°C',
+    image: imageUri ? { uri: imageUri } : null,
+    deskripsi: `Produk ${namaProduk} kategori ${kategori} kualitas premium. Simpan beku di suhu -18°C.`,
+  });
+
   const handleSimpan = async () => { // [DIUBAH] jadi async
     if (!namaProduk || kategori === 'Pilih Kategori' || !harga || !stok) {
       Alert.alert('Perhatian', 'Mohon lengkapi seluruh field wajib yang bertanda bintang (*), termasuk kategori produk.');
       return;
     }
 
-    const produkBaru = {
-      id: Date.now().toString(), // id sementara; id asli dari database diberikan server
-      nama: namaProduk,
-      kategori: kategori,
-      sku: barcode.trim() || `SKU-${Math.floor(1000 + Math.random() * 9000)}`, // [DIUBAH] tambah trim()
-      harga: `Rp${parseInt(harga).toLocaleString('id-ID')}`,
-      stok: `${stok} pcs`,
-      temp: '-18°C',
-      image: imageUri ? { uri: imageUri } : null,
-      deskripsi: `Produk ${namaProduk} kategori ${kategori} kualitas premium. Simpan beku di suhu -18°C.`,
-    };
+    // [DITAMBAHKAN - Fitur Lokasi] Lokasi rak wajib diisi dengan format baku.
+    // Dicek di HP dulu supaya pesan muncul cepat; server tetap memvalidasi ulang.
+    if (!kodeLokasiValid(kodeLokasi)) {
+      Alert.alert(
+        'Lokasi Belum Lengkap',
+        `Isi nama freezer (contoh A01) dan nomor rak (contoh R01). Format kode lokasi harus seperti ${CONTOH_KODE_LOKASI}.`
+      );
+      return;
+    }
+
+    // [DITAMBAHKAN - Fitur Lokasi] Objek produk dibentuk dari isi form.
+    const produkBaru = buatDataProdukBaru();
 
     // [DIUBAH] Simpan ke server, pakai id dari database
     try {
@@ -228,6 +259,77 @@ export default function TambahProdukScreen() {
               *Stok awal dicatat sebagai kuantitas masuk pertama saat SKU diterbitkan, bukan restock.
             </Text>
           </View>
+        </View>
+
+        {/* [DITAMBAHKAN - Fitur Lokasi] Lokasi rak penyimpanan (wajib) */}
+        <View style={styles.cardSection}>
+          <View style={styles.labelRowWithBadge}>
+            <Text style={styles.inputLabel}>Lokasi Penyimpanan <Text style={styles.required}>*</Text></Text>
+            <View style={styles.perdanaBadge}>
+              <Text style={styles.perdanaBadgeText}>KODE RAK</Text>
+            </View>
+          </View>
+
+          <View style={styles.lokasiInputRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.lokasiSubLabel}>Freezer</Text>
+              <TextInput
+                style={styles.textInput}
+                placeholder="A01"
+                placeholderTextColor="#94A3B8"
+                value={freezer}
+                onChangeText={setFreezer}
+                autoCapitalize="characters"
+                maxLength={6}
+              />
+            </View>
+            <View style={{ width: 12 }} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.lokasiSubLabel}>Rak</Text>
+              <TextInput
+                style={styles.textInput}
+                placeholder="R01"
+                placeholderTextColor="#94A3B8"
+                value={rak}
+                onChangeText={setRak}
+                autoCapitalize="characters"
+                maxLength={5}
+              />
+            </View>
+          </View>
+
+          {/* Pratinjau kode lokasi yang akan disimpan */}
+          <View style={styles.kodeLokasiPreview}>
+            <Text style={styles.kodeLokasiLabel}>Kode lokasi</Text>
+            <Text style={[styles.kodeLokasiValue, !kodeLokasiValid(kodeLokasi) && styles.kodeLokasiInvalid]}>
+              {kodeLokasi || CONTOH_KODE_LOKASI}
+            </Text>
+          </View>
+
+          {saranFreezer.length > 0 && (
+            <View style={styles.saranFreezerWrap}>
+              <Text style={styles.lokasiSubLabel}>Freezer yang sudah dipakai:</Text>
+              <View style={styles.saranFreezerRow}>
+                {saranFreezer.map((f) => {
+                  const aktif = freezer.toUpperCase() === f;
+                  return (
+                    <TouchableOpacity
+                      key={f}
+                      style={[styles.saranChip, aktif && styles.saranChipActive]}
+                      onPress={() => setFreezer(f)}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={[styles.saranChipText, aktif && styles.saranChipTextActive]}>{f}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          <Text style={styles.inputHint}>
+            Kode lokasi dipakai pegawai untuk menemukan barang di freezer, contoh {CONTOH_KODE_LOKASI}.
+          </Text>
         </View>
 
         <View style={styles.cardSection}>
@@ -411,6 +513,38 @@ const styles = StyleSheet.create({
   perdanaBadge: { backgroundColor: '#F1F5F9', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   perdanaBadgeText: { fontSize: 9, fontWeight: '700', color: '#64748B' },
   inputHint: { fontSize: 11, color: '#64748B', lineHeight: 15 },
+  // [DITAMBAHKAN - Fitur Lokasi] gaya input & pratinjau kode lokasi
+  lokasiInputRow: { flexDirection: 'row', alignItems: 'flex-start' },
+  lokasiSubLabel: { fontSize: 11, fontWeight: '600', color: '#64748B', marginBottom: 4 },
+  kodeLokasiPreview: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#EFF6FF',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 10,
+    marginBottom: 8,
+  },
+  kodeLokasiLabel: { fontSize: 12, color: '#1E40AF' },
+  kodeLokasiValue: { fontSize: 14, fontWeight: '700', color: '#0052CC', letterSpacing: 0.5 },
+  kodeLokasiInvalid: { color: '#94A3B8' },
+  saranFreezerWrap: { marginBottom: 8 },
+  saranFreezerRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  saranChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  saranChipActive: { backgroundColor: '#EBF2FF', borderColor: '#0052CC' },
+  saranChipText: { fontSize: 12, fontWeight: '600', color: '#475569' },
+  saranChipTextActive: { color: '#0052CC' },
   uploadBox: {
     borderWidth: 1.5,
     borderColor: '#CBD5E1',

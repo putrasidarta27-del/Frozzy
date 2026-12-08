@@ -66,8 +66,10 @@ export default function DetailTransaksiScreen() {
     setSedangBagikan(true);
     try {
       const hasil = await bagikanStrukPdf({ ...trx, kasir });
-      if (!hasil.dibagikan) {
-        Alert.alert('Berbagi tidak tersedia', hasil.pesan || 'Perangkat ini tidak mendukung berbagi file.');
+      if (!hasil.ok) {
+        Alert.alert('Gagal membagikan struk', hasil.pesan || 'Struk gagal dibuat.');
+      } else if (!hasil.dibagikan && hasil.pesan) {
+        Alert.alert('Berbagi tidak tersedia', hasil.pesan);
       }
     } catch (e) {
       Alert.alert('Gagal membagikan struk', e?.message || 'Terjadi kesalahan saat membuat PDF.');
@@ -81,7 +83,8 @@ export default function DetailTransaksiScreen() {
     if (sedangCetak) return;
     setSedangCetak(true);
     try {
-      await cetakStruk({ ...trx, kasir });
+      const hasil = await cetakStruk({ ...trx, kasir });
+      if (!hasil.ok) Alert.alert('Gagal mencetak', hasil.pesan || 'Struk gagal dicetak.');
     } catch (e) {
       // Pengguna menutup dialog print bukan error; hanya tampilkan bila pesan nyata
       if (e?.message && !/cancel|dismiss/i.test(e.message)) {
@@ -202,6 +205,10 @@ export default function DetailTransaksiScreen() {
                   <Text style={styles.itemQty}>
                     <Text style={styles.itemQtyBold}>{item.qty}x</Text> @{formatRupiah(item.harga)}
                   </Text>
+                  {/* [DITAMBAHKAN - Fitur Lokasi] kode rak, terbaca saat ambil barang */}
+                  {!!item.kodeLokasi && (
+                    <Text style={styles.itemLokasi}>Lokasi: {item.kodeLokasi}</Text>
+                  )}
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
                   <Text style={styles.itemTotal}>{formatRupiah(item.subtotal ?? item.qty * item.harga)}</Text>
@@ -260,6 +267,17 @@ export default function DetailTransaksiScreen() {
             <MaterialCommunityIcons name="printer-outline" size={22} color="#0052CC" />
           )}
         </TouchableOpacity>
+        {/* [DITAMBAHKAN - Fitur Share Struk] tombol bagikan yang jelas di footer */}
+        <TouchableOpacity style={styles.shareBtn} onPress={handleBagikan} disabled={sedangBagikan} activeOpacity={0.85}>
+          {sedangBagikan ? (
+            <ActivityIndicator size="small" color="#0052CC" />
+          ) : (
+            <>
+              <MaterialCommunityIcons name="share-variant-outline" size={20} color="#0052CC" />
+              <Text style={styles.shareText}>Bagikan</Text>
+            </>
+          )}
+        </TouchableOpacity>
         <TouchableOpacity style={styles.backBtn} onPress={() => router.replace('/(app)/transaksi')} activeOpacity={0.85}>
           <MaterialCommunityIcons name="history" size={20} color="#FFFFFF" />
           <Text style={styles.backText}>Kembali ke Riwayat</Text>
@@ -313,6 +331,8 @@ const styles = StyleSheet.create({
   itemName: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
   itemQty: { fontSize: 12, color: '#64748B', marginTop: 3 },
   itemQtyBold: { fontWeight: '700', color: '#0052CC' },
+  // [DITAMBAHKAN - Fitur Lokasi] kode rak produk pada rincian nota
+  itemLokasi: { fontSize: 10, color: '#64748B', marginTop: 2 },
   itemTotal: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
   itemSync: { fontSize: 11, fontWeight: '600', color: '#15803D', marginTop: 4 },
   sumRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
@@ -330,6 +350,12 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF', paddingHorizontal: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#E2E8F0',
   },
   printBtn: { width: 50, height: 50, borderRadius: 12, backgroundColor: '#EBF2FF', justifyContent: 'center', alignItems: 'center' },
+  // [DITAMBAHKAN - Fitur Share Struk]
+  shareBtn: {
+    height: 50, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#EBF2FF',
+    flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6,
+  },
+  shareText: { color: '#0052CC', fontSize: 13, fontWeight: '700' },
   backBtn: { flex: 1, height: 50, borderRadius: 12, backgroundColor: '#1D5FDB', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 8 },
   backText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
 });

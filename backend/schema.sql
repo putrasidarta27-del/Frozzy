@@ -31,10 +31,25 @@ CREATE TABLE IF NOT EXISTS `kategori` (
   PRIMARY KEY (`id_kategori`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- [DITAMBAHKAN - Fitur Lokasi Penyimpanan Produk] (migration 002)
+--   kode_lokasi  : kode rak yang dibaca pegawai, contoh FZ-A02-R01 (UNIQUE)
+--   nama_freezer : identitas freezer untuk filter, contoh A02
+--   kode_rak     : identitas rak, contoh R01
+--   keterangan   : catatan bebas
+--   dibuat_pada  : jejak waktu pembuatan baris lokasi
+-- Rollback: backend/migrations/002_lokasi_produk_rollback.sql
 CREATE TABLE IF NOT EXISTS `lokasi` (
   `id_lokasi` int(11) NOT NULL AUTO_INCREMENT,
   `nama_lokasi` varchar(25) NOT NULL,
-  PRIMARY KEY (`id_lokasi`)
+  `kode_lokasi` varchar(20) DEFAULT NULL,
+  `nama_freezer` varchar(20) DEFAULT NULL,
+  `kode_rak` varchar(20) DEFAULT NULL,
+  `keterangan` varchar(255) DEFAULT NULL,
+  `dibuat_pada` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id_lokasi`),
+  UNIQUE KEY `uq_lokasi_kode` (`kode_lokasi`),
+  KEY `idx_lokasi_freezer` (`nama_freezer`),
+  CONSTRAINT `chk_lokasi_kode_format` CHECK (`kode_lokasi` IS NULL OR `kode_lokasi` REGEXP '^FZ-[A-Z0-9]{1,6}-R[0-9]{1,4}$')
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `produk` (

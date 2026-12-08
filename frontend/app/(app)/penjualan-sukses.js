@@ -1,129 +1,99 @@
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
-import * as Print from 'expo-print';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTransaksi } from '../../context/TransaksiContext';
+import { bagikanStrukPdf, cetakStruk, bisaBagikanStruk } from '../../utils/struk'; // [DITAMBAHKAN - Fitur Share Struk]
+import { useState, useEffect } from 'react'; // [DITAMBAHKAN - Fitur Share Struk]
 
 const rupiah = (n) => `Rp${Number(n).toLocaleString('id-ID')}`;
 
-const escapeHtml = (value) =>
-  String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  })[char]);
 export default function PenjualanSuksesScreen() {
   const params = useLocalSearchParams();
-  const { transaksiList } = useTransaksi();
+  const { transaksiList, ambilDetail } = useTransaksi();
   const insets = useSafeAreaInsets();
 
+  // [DITAMBAHKAN - Fitur Share Struk] status tombol supaya tidak ditekan dua kali
+  const [sedangBagikan, setSedangBagikan] = useState(false);
+  const [sedangCetak, setSedangCetak] = useState(false);
+  // [DITAMBAHKAN - Fitur Share Struk] apakah share sheet tersedia di perangkat ini
+  const [bisaBerbagi, setBisaBerbagi] = useState(false);
+
   // Transaksi yang baru dibuat ada di urutan teratas daftar
-  const trx = transaksiList.find((t) => t.id === params.id) || transaksiList[0];
+  const trxRingkas = transaksiList.find((t) => t.id === params.id) || transaksiList[0];
+
+  // [DITAMBAHKAN - Fitur Share Struk] Daftar riwayat tidak membawa rincian item,
+  // sehingga detail diambil dulu agar struk memuat produk, qty, dan lokasi rak.
+  // [DIUBAH] Memakai inisialisasi useState (bukan setState di dalam effect) agar
+  // tidak memicu cascading render; daftar yang sudah punya items dipakai langsung.
+  const [trxDetail, setTrxDetail] = useState(() =>
+    trxRingkas?.items?.length ? trxRingkas : null
+  );
+
+  useEffect(() => {
+    let aktif = true;
+    if (!trxRingkas?.idTransaksi || trxRingkas.items?.length) return undefined;
+    // setState dipanggil dari callback async (bukan langsung di body effect).
+    ambilDetail(trxRingkas.idTransaksi)
+      .then((d) => { if (aktif) setTrxDetail(d); })
+      .catch(() => { if (aktif) setTrxDetail(trxRingkas); });
+    return () => { aktif = false; };
+  }, [trxRingkas?.idTransaksi]);
+
+  const trx = trxDetail || trxRingkas;
+
+  // [DITAMBAHKAN - Fitur Share Struk] Cek sekali apakah perangkat mendukung
+  // share sheet. Di web berbagi file lokal tidak didukung (dokumentasi Expo),
+  // jadi tombol Bagikan hanya muncul bila benar-benar bisa dipakai.
+  useEffect(() => {
+    let aktif = true;
+    bisaBagikanStruk()
+      .then((bisa) => { if (aktif) setBisaBerbagi(bisa); })
+      .catch(() => { if (aktif) setBisaBerbagi(false); });
+    return () => { aktif = false; };
+  }, []);
 
   // [DITAMBAHKAN] Data stok sebelum -> sesudah, dikirim dari layar pembayaran (Figma hal. 20)
   let stokBerubah = [];
   try {
     stokBerubah = JSON.parse(params.stok || '[]');
-  } catch (e) {
+  } catch {
     stokBerubah = [];
   }
 
-  const downloadStrukPDF = async () => {
+  // [DIUBAH - Fitur Share Struk] Satu sumber struk: utils/struk.js (dipakai
+  // juga oleh layar detail transaksi), lalu dibuka share sheet native Android/iOS.
+  const bagikanStruk = async () => {
     if (!trx) {
       Alert.alert('Gagal', 'Data transaksi tidak ditemukan.');
       return;
     }
-
+    if (sedangBagikan) return;
+    setSedangBagikan(true);
     try {
-      const daftarProduk = (trx.items || []).map((it) => `
-        <tr>
-          <td>
-            <strong>${escapeHtml(it.nama)}</strong><br/>
-            <small>${Number(it.qty)} x ${rupiah(it.harga)}</small>
-          </td>
-          <td class="right">${rupiah(it.subtotal)}</td>
-        </tr>
-      `).join('');
-
-      const html = `
-        <!DOCTYPE html>
-        <html>
-        <head>
-          <meta charset="UTF-8"/>
-          <style>
-            @page { size: 80mm auto; margin: 2mm; }
-            * { box-sizing: border-box; }
-            body {
-              font-family: Arial, sans-serif;
-              color: #1e293b;
-              font-size: 12px;
-              width: 76mm;
-              margin: 0 auto;
-            }
-            header { text-align: center; margin-bottom: 18px; }
-            h1 { color: #0052CC; font-size: 27px; margin: 0 0 5px; }
-            h2 { font-size: 15px; margin: 8px 0; }
-            .muted { color: #64748b; font-size: 10px; }
-            .line { border-top: 1px dashed #94a3b8; margin: 12px 0; }
-            table { width: 100%; border-collapse: collapse; }
-            td { padding: 7px 0; vertical-align: top; }
-            .right { text-align: right; white-space: nowrap; }
-            .total { font-size: 16px; font-weight: bold; color: #0052CC; }
-            .footer { text-align: center; margin-top: 22px; }
-          </style>
-        </head>
-        <body>
-          <header>
-            <h1>FROZZY</h1>
-            <div class="muted">STRUK PEMBELANJAAN</div>
-            <h2>Terima kasih sudah berbelanja!</h2>
-          </header>
-
-          <div class="line"></div>
-          <div>No. Transaksi: ${escapeHtml(trx.id)}</div>
-          <div>Tanggal: ${escapeHtml(trx.tanggalPendek)}</div>
-          <div>Waktu: ${escapeHtml(trx.jam)} WIB</div>
-          <div>Kasir: ${escapeHtml(trx.kasir || '-')}</div>
-          <div class="line"></div>
-
-          <table>
-            ${daftarProduk}
-          </table>
-
-          <div class="line"></div>
-          <table>
-            <tr>
-              <td>Metode Pembayaran</td>
-              <td class="right">${escapeHtml(trx.metode)}</td>
-            </tr>
-            <tr>
-              <td>Total Item</td>
-              <td class="right">${Number(trx.jumlahItem)} pcs</td>
-            </tr>
-            <tr>
-              <td class="total">TOTAL</td>
-              <td class="right total">${rupiah(trx.total)}</td>
-            </tr>
-          </table>
-
-          <div class="line"></div>
-          <div class="footer">
-            <strong>FROZZY</strong><br/>
-            <span class="muted">Sampai jumpa kembali!</span>
-          </div>
-        </body>
-        </html>
-      `;
-
-      await Print.printAsync({ html });
+      const hasil = await bagikanStrukPdf(trx);
+      if (!hasil.ok) Alert.alert('Gagal membagikan struk', hasil.pesan || 'Struk gagal dibuat.');
+      else if (!hasil.dibagikan && hasil.pesan) Alert.alert('Berbagi tidak tersedia', hasil.pesan);
     } catch (error) {
-      console.error('Gagal membuat struk PDF:', error);
-      Alert.alert('Gagal Membuat PDF', error?.message || String(error));
+      console.error('Gagal membagikan struk:', error);
+      Alert.alert('Gagal membagikan struk', error?.message || String(error));
+    } finally {
+      setSedangBagikan(false);
     }
   };
+
+  // [DITAMBAHKAN - Fitur Share Struk] Cetak / simpan PDF lewat dialog print sistem
+  const cetakStrukSekarang = async () => {
+    if (!trx || sedangCetak) return;
+    setSedangCetak(true);
+    try {
+      const hasil = await cetakStruk(trx);
+      if (!hasil.ok) Alert.alert('Gagal mencetak', hasil.pesan || 'Struk gagal dicetak.');
+    } finally {
+      setSedangCetak(false);
+    }
+  };
+
   return (
     <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
@@ -203,14 +173,34 @@ export default function PenjualanSuksesScreen() {
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        {trx && (
+        {trx && bisaBerbagi && (
           <TouchableOpacity
             style={styles.pdfBtn}
-            onPress={downloadStrukPDF}
+            onPress={bagikanStruk}
+            disabled={sedangBagikan}
             activeOpacity={0.85}
           >
-            <MaterialCommunityIcons name="file-pdf-box" size={21} color="#FFFFFF" />
-            <Text style={styles.primaryText}>Download Struk PDF</Text>
+            {sedangBagikan ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <MaterialCommunityIcons name="share-variant" size={21} color="#FFFFFF" />
+            )}
+            <Text style={styles.primaryText}>{sedangBagikan ? 'Menyiapkan struk...' : 'Bagikan Struk'}</Text>
+          </TouchableOpacity>
+        )}
+        {trx && (
+          <TouchableOpacity
+            style={styles.outlineBtn}
+            onPress={cetakStrukSekarang}
+            disabled={sedangCetak}
+            activeOpacity={0.7}
+          >
+            {sedangCetak ? (
+              <ActivityIndicator size="small" color="#0052CC" />
+            ) : (
+              <MaterialCommunityIcons name="printer-outline" size={20} color="#0052CC" />
+            )}
+            <Text style={styles.outlineText}>Cetak / Simpan PDF</Text>
           </TouchableOpacity>
         )}
         <TouchableOpacity style={styles.primaryBtn} onPress={() => router.replace('/(app)/penjualan')} activeOpacity={0.85}>

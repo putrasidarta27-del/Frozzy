@@ -55,7 +55,7 @@ fitur yang sudah berjalan. Ringkasan perubahan utama:
 | FND-001 | Registrasi publik menerima `role` dari klien (bisa membuat Pemilik) | Diperbaiki & teruji | `POST /auth/register` mengabaikan `role`; selalu `Pegawai`. Uji `uji-p0.js`: register dengan `role:'Pemilik'` → tersimpan `Pegawai`. |
 | FND-002 | Belum ada pemisahan kanal penjualan Toko/Online | Diperbaiki & teruji | Kolom `transaksi.kanal`; `POST /transaksi` menerima `kanal` (default `Toko`). Uji: `kanal=Online` tersimpan, tanpa `kanal` → `Toko`. |
 | FND-003 | Laporan penjualan belum ada / berpotensi menghitung transaksi gagal | Diperbaiki & teruji | `routes/laporan.js` agregasi SQL, hanya `status_pembayaran='Lunas'`. Uji: omzet API = omzet SQL. |
-| FND-004 | Belum ada struk untuk dibagikan/dicetak | Diperbaiki, belum teruji di perangkat | `utils/struk.js` (expo-print + expo-sharing); bundle Android sukses; belum diuji tap di HP. |
+| FND-004 | Belum ada struk untuk dibagikan/dicetak | Diperbaiki, belum teruji di perangkat | `utils/struk.js` (expo-print + expo-sharing); bundle Android sukses; belum diuji tap di HP. **Lanjutan (§14):** share sheet unified Android+iOS, `UTI`+`mimeType`, alur "Unduh Struk PDF" diubah jadi "Bagikan Struk" (share sheet) + "Cetak/Simpan PDF"; logika struk diuji `uji-struk.js` (29 lulus). |
 | FND-005 | Belum ada pencatatan restock (barang masuk) | Diperbaiki & teruji | `routes/barangMasuk.js` + `barang_masuk`; stok bertambah, tercatat di riwayat_stok (`arah='masuk'`). |
 | FND-006 | Tombol titik-tiga produk tidak berfungsi (hanya `alert`) | Diperbaiki, belum teruji di perangkat | Menu aksi nyata: Lihat Detail / Edit / Hapus (gating role). Bundle sukses. |
 | FND-007 | Tidak ada mekanisme aman membuat akun Pemilik | Diperbaiki & teruji | `scripts/buat-pemilik.js` + `PUT /auth/pengguna/:id/role` (khusus Pemilik). |
@@ -64,12 +64,13 @@ fitur yang sudah berjalan. Ringkasan perubahan utama:
 | FND-010 | Harga/subtotal bisa dikirim dari klien | Diperbaiki & teruji | Backend menghitung dari `produk.harga_jual`; input klien diabaikan. |
 | FND-011 | Pengurangan stok bisa dobel saat webhook duplikat | Diperbaiki & teruji | Idempoten: webhook duplikat tidak menurunkan stok lagi (uji-webhook). |
 | FND-012 | Batas stok menipis di-hardcode (10) di frontend | Diperbaiki, belum teruji di perangkat | Pakai `produk.stok_minimum` dari server (default 10). |
-| FND-013 | Tidak ada filter lokasi freezer (US-10) | Diperbaiki, belum teruji di perangkat | Filter lokasi di `produk.js` dari data DB; lokasi ditampilkan di kartu & detail. |
+| FND-013 | Tidak ada filter lokasi freezer (US-10) | Diperbaiki, belum teruji di perangkat | Filter lokasi di `produk.js` dari data DB; lokasi ditampilkan di kartu & detail. **Lanjutan (§14):** difilter berdasarkan **kode rak** `FZ-A02-R01`, filter per freezer, form tambah/edit produk wajib isi lokasi, lokasi tampil di katalog/detail/kasir/struk. |
 | FND-014 | "Midtrans" berpotensi tampil sebagai metode pembayaran | Diperbaiki & teruji | UI hanya Tunai/QRIS/Transfer; Core API di balik layar. |
 | FND-015 | Status Lunas bisa salah ditandai saat QR/VA dibuat | Diperbaiki & teruji | QRIS/VA tetap `Pending` sampai webhook; stok tidak berubah saat Pending. |
 | FND-016 | `riwayat_stok.jumlah_stok` bertipe `varchar` & tanpa arah | Diperbaiki & teruji | Migration: `int` + kolom `arah`. Arah data lama dikoreksi (85 baris). |
 | FND-017 | Skema acuan ganda (schema.sql vs dump lama) & README keliru | Diperbaiki | `schema.sql` jadi acuan; dump lama diarsipkan; README ditulis ulang. |
 | FND-018 | Tidak ada migration & rollback aman | Diperbaiki & teruji | `001_penyesuaian_srs.sql` + `001_rollback.sql` (diuji pada salinan DB, data tetap utuh). |
+| FND-019 | Backfill migration 002 menghasilkan kode lokasi tidak valid untuk nama tanpa pola huruf+angka (mis. `"Tanpa Angka"` → `FZ--R01`), sehingga melanggar CHECK constraint | Diperbaiki & teruji | `002_lokasi_produk.sql` memakai syarat tambahan `REGEXP_SUBSTR(...) <> ''`. Diuji di `uji-migration-002.js` (28 lulus, termasuk skenario nama tanpa pola). |
 
 ---
 
@@ -358,3 +359,94 @@ SRS Tahap 2 hanya mendefinisikan **F1–F3** (F4–F9 tidak ada di dokumen; pada
 6. Bila US-05 dituntut sebagai pengiriman email otomatis, tambahkan endpoint + template email struk di backend memakai `emailService` yang sudah ada.
 7. **Commit perubahan** (saat ini seluruh pekerjaan masih di working tree) dengan pesan yang merujuk FND-xxx.
 8. Pertimbangkan **cron/endpoint** untuk menandai transaksi `Expired` berdasarkan `midtrans_expiry_time` agar riwayat transaksi bersih dari data menggantung.
+
+---
+
+## 14. Lanjutan: Fitur Lokasi Produk & Share Struk (Android + iOS)
+
+Bagian ini menambahkan dua fitur yang diminta: **lokasi penyimpanan produk**
+(kode rak rak yang dibaca pegawai di freezer) dan **share struk** yang benar-benar
+berfungsi di Android maupun iOS.
+
+### 14.1 Alur Lokasi Produk
+
+Format kode lokasi baku (sama persis di backend & frontend):
+
+```
+FZ-<FREEZER>-<RAK>      contoh: FZ-A02-R01, FZ-B03-R12
+  FREEZER : 1-6 huruf/angka  (A01, B02, FRZ1)
+  RAK     : huruf R + 1-4 angka (R01, R12)
+```
+
+| Tahap | Yang dikerjakan |
+|-------|----------------|
+| Basis data | Migration `002_lokasi_produk.sql`: kolom `kode_lokasi`, `nama_freezer`, `kode_rak`, `keterangan`, `dibuat_pada` + UNIQUE + CHECK format. Baris lama di-backfill (`Freezer Zone A-02` → `FZ-A02-R01`). Rollback `002_lokasi_produk_rollback.sql`. |
+| Backend | `GET /produk/lokasi`, `/produk/lokasi/freezer`, `/produk/lokasi/cari`, `/produk/lokasi/kode/:kode`, `GET|PUT /produk/:id/lokasi`. `POST`/`PUT /produk` menerima `kode_lokasi`. Item transaksi ikut membawa `kode_lokasi` untuk struk. |
+| Frontend | `utils/lokasi.js` (aturan format, normalisasi, gabungan freezer+rak), `services/produkService.js` (endpoint lokasi), `ProductContext.ubahLokasi()`. Form **Tambah Produk** & **Edit Produk** punya input lokasi; katalog & filter memakai kode rak; lokasi tampil di katalog, detail produk, layar kasir, detail transaksi, dan struk. |
+
+**Keputusan penting:** perubahan lokasi memakai endpoint khusus `PUT /produk/:id/lokasi`,
+**bukan** `PUT /produk/:id`. Dengan begitu harga, stok, dan riwayat transaksi tidak
+pernah ikut berubah karena memindahkan rak — hal ini diuji secara eksplisit.
+
+### 14.2 Share Struk (Android + iOS)
+
+| Masalah sebelumnya | Perbaikan |
+|-------------------|-----------|
+| Tombol "Download Struk PDF" di layar sukses memanggil `Print.printAsync` (dialog cetak), **bukan** share sheet | Diubah jadi dua tombol: **Bagikan Struk** (share sheet native) & **Cetak / Simpan PDF**. Keduanya memakai satu sumber struk (`utils/struk.js`). |
+| Layar sukses menggambar HTML struk sendiri (duplikat) | Duplikat dihapus; layar sukses memakai `utils/struk.js` yang sama dengan detail transaksi. |
+| Share sheet tidak dicek sebelum dipanggil | `Sharing.isAvailableAsync()` dicek dulu; di web tombol disembunyikan (berbagi file lokal tidak didukung di web). |
+| Opsi share tidak lengkap | `mimeType` (Android) **dan** `UTI` (iOS) dipasang bersamaan agar share sheet menampilkan aplikasi yang tepat. |
+| Error share/print melempar exception tanpa pesan | Semua fungsi mengembalikan `{ ok, uri, dibagikan, pesan }`; pembatalan pengguna tidak dianggap error. |
+| Struk tidak menyebut lokasi rak | Baris produk di struk mencantumkan `Lokasi: FZ-A02-R01` agar kasir tahu barang dari rak mana. |
+
+### 14.3 Bukti Pengujian Lanjutan
+
+```
+uji-lokasi.js          -> 39 lulus, 0 gagal   (endpoint lokasi, permission, transaksi)
+uji-lokasi-frontend.js -> 32 lulus, 0 gagal   (kontrak payload frontend <-> backend)
+uji-lokasi-sync.js     -> 30 lulus, 0 gagal   (pola regex backend == frontend)
+uji-struk.js           -> 29 lulus, 0 gagal   (isi struk, escape HTML, nama file)
+uji-migration-002.js   -> 28 lulus, 0 gagal   (migration, idempotensi, rollback)
+=== TOTAL: 158 lulus, 0 gagal ===
+```
+
+Regresi (suite lama tetap hijau):
+
+```
+uji-p0.js          -> 25 lulus, 0 gagal
+uji-p1.js          -> 21 lulus, 0 gagal
+uji-ui-kontrak.js  ->  7 lulus, 0 gagal
+```
+
+Pemeriksaan frontend:
+
+```
+npx expo lint                     -> 12 problems (4 errors, 8 warnings)
+                                    (identik dengan baseline sebelum pekerjaan ini)
+npx expo export --platform android --platform ios
+  android bundles (1): entry-*.hbc (4.5MB)
+  ios bundles (1):     entry-*.hbc (4.2MB)
+```
+
+### 14.4 Temuan Baru yang Diperbaiki (FND-019)
+
+Migration 002 yang sudah ada sebelumnya memiliki bug: untuk nama lokasi yang
+tidak punya pola huruf+angka (mis. `"Tanpa Angka"`), `REGEXP_SUBSTR` mengembalikan
+**string kosong** (bukan `NULL`). Syarat `IS NOT NULL` karena itu tidak menyaringnya,
+sehingga dibuat kode tidak valid `FZ--R01` yang melanggar CHECK constraint —
+artinya migration akan **gagal dijalankan** pada data lokasi seperti itu.
+
+Perbaikan: syarat backfill ditambah `AND REGEXP_SUBSTR(...) <> ''`.
+Diuji di `uji-migration-002.js` dengan skenario nama tanpa pola huruf+angka.
+
+### 14.5 Yang Masih Perlu Dijalankan di Perangkat Fisik
+
+Bundle Android & iOS berhasil diekspor dan logikanya sudah diuji otomatis, tetapi
+bagian berikut **hanya bisa dipastikan di perangkat nyata**:
+
+1. Share sheet benar-benar terbuka dan aplikasi WhatsApp/email muncul (Android & iOS).
+2. Dialog print & simpan PDF benar-benar menghasilkan berkas PDF.
+3. Kamera pemindai barcode tetap berfungsi setelah perubahan form produk.
+4. Tampilan input lokasi di layar kecil (HP) tidak terpotong.
+
+

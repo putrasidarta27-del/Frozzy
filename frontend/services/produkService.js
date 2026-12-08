@@ -8,6 +8,10 @@ function kirim(path, token, options = {}) {
     const xhr = new XMLHttpRequest();
     xhr.open(options.method || 'GET', `${BASE_URL}${path}`);
     xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    // [DITAMBAHKAN] header tambahan (mis. Content-Type JSON untuk PUT lokasi)
+    Object.entries(options.headers || {}).forEach(([nama, nilai]) => {
+      xhr.setRequestHeader(nama, nilai);
+    });
     xhr.timeout = 30000;
 
     xhr.onload = () => {
@@ -60,4 +64,34 @@ export function ubahProdukDiServer(token, id, data, fotoUri) {
 
 export function hapusProdukDiServer(token, id) {
   return kirim(`/produk/${id}`, token, { method: 'DELETE' });
+}
+
+// ============================================================
+// [DITAMBAHKAN - Fitur Lokasi Penyimpanan Produk]
+// Endpoint lokasi di backend (routes/produk.js):
+//   GET  /produk/lokasi                -> semua lokasi (+ jumlah produk)
+//   GET  /produk/lokasi/freezer        -> daftar freezer untuk filter
+//   GET  /produk/lokasi/cari?kode=...  -> cari lokasi dari (sebagian) kode
+//   PUT  /produk/:id/lokasi            -> ubah kode lokasi produk (khusus Pemilik)
+// ============================================================
+
+export function ambilSemuaLokasi(token) {
+  return kirim('/produk/lokasi', token);
+}
+
+export function ambilDaftarFreezer(token) {
+  return kirim('/produk/lokasi/freezer', token);
+}
+
+export function cariLokasi(token, kode) {
+  return kirim(`/produk/lokasi/cari?kode=${encodeURIComponent(kode)}`, token);
+}
+
+// Ubah kode lokasi satu produk. Dikirim sebagai JSON karena tanpa foto.
+export function ubahLokasiProdukDiServer(token, id, kodeLokasi) {
+  return kirim(`/produk/${id}/lokasi`, token, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ kode_lokasi: kodeLokasi }),
+  });
 }

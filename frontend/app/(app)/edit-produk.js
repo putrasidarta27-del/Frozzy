@@ -5,6 +5,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useProducts } from '../../context/ProductContext';
+import { rapikanKodeLokasi, kodeLokasiValid, CONTOH_KODE_LOKASI } from '../../utils/lokasi'; // [DITAMBAHKAN - Fitur Lokasi]
 
 const daftarKategori = ['Frozen Food', 'Seafood', 'Daging', 'Dimsum & Pau', 'Sayuran & Olahan'];
 const MAX_NAMA = 50;
@@ -12,7 +13,7 @@ const MAX_FILE_SIZE = 2 * 1024 * 1024; // sesuai teks desain: maksimal 2MB
 
 export default function EditProdukScreen() {
   const params = useLocalSearchParams();
-  const { produkList, updateProduct } = useProducts();
+  const { produkList, updateProduct, ubahLokasi } = useProducts(); // [DIUBAH - Fitur Lokasi] tambah ubahLokasi
   const insets = useSafeAreaInsets();
 
   const produk = produkList.find((p) => p.id === params.id);
@@ -24,6 +25,8 @@ export default function EditProdukScreen() {
   const [harga, setHarga] = useState(String(produk?.harga || '').replace(/\D/g, ''));
   const [stok, setStok] = useState(parseInt(produk?.stok, 10) || 0);
   const [fotoBaru, setFotoBaru] = useState(null); // hanya terisi kalau foto diganti
+  // [DITAMBAHKAN - Fitur Lokasi] kode lokasi rak bisa diubah dari sini
+  const [kodeLokasi, setKodeLokasi] = useState(produk?.kodeLokasi || '');
   const [modalKategori, setModalKategori] = useState(false);
   const [menyimpan, setMenyimpan] = useState(false); // [DITAMBAHKAN]
 
@@ -93,6 +96,17 @@ export default function EditProdukScreen() {
       return;
     }
 
+    // [DITAMBAHKAN - Fitur Lokasi] Validasi kode lokasi bila diubah
+    const kodeLokasiBaru = rapikanKodeLokasi(kodeLokasi);
+    const lokasiBerubah = kodeLokasiBaru !== rapikanKodeLokasi(produk.kodeLokasi || '');
+    if (lokasiBerubah && !kodeLokasiValid(kodeLokasiBaru)) {
+      Alert.alert(
+        'Lokasi Tidak Valid',
+        `Format kode lokasi harus seperti ${CONTOH_KODE_LOKASI} (contoh: FZ-A01-R01).`
+      );
+      return;
+    }
+
     const perubahan = {
       nama: nama.trim(),
       kategori,
@@ -106,6 +120,11 @@ export default function EditProdukScreen() {
     try {
       setMenyimpan(true);
       await updateProduct(produk.id, perubahan);
+      // [DITAMBAHKAN - Fitur Lokasi] Lokasi diubah lewat endpoint khusus supaya
+      // harga & stok tidak mungkin ikut berubah karena perubahan lokasi.
+      if (lokasiBerubah) {
+        await ubahLokasi(produk.id, kodeLokasiBaru);
+      }
       router.replace({
         pathname: '/(app)/edit-produk-sukses',
         params: { id: produk.id },
@@ -255,6 +274,30 @@ export default function EditProdukScreen() {
           </View>
         </View>
 
+        {/* [DITAMBAHKAN - Fitur Lokasi] Lokasi rak penyimpanan */}
+        <Text style={[styles.label, { marginTop: 18 }]}>Lokasi Penyimpanan</Text>
+        <View style={styles.inputBox}>
+          <MaterialCommunityIcons name="snowflake" size={18} color="#0052CC" />
+          <TextInput
+            style={[styles.inputField, { letterSpacing: 1 }]}
+            value={kodeLokasi}
+            onChangeText={setKodeLokasi}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={20}
+            placeholder={CONTOH_KODE_LOKASI}
+            placeholderTextColor="#94A3B8"
+          />
+          {kodeLokasiValid(kodeLokasi) && (
+            <MaterialCommunityIcons name="check-circle-outline" size={20} color="#0052CC" />
+          )}
+        </View>
+        <Text style={styles.lokasiHint}>
+          {kodeLokasiValid(kodeLokasi)
+            ? `Freezer ${rapikanKodeLokasi(kodeLokasi).split('-')[1]} · Rak ${rapikanKodeLokasi(kodeLokasi).split('-')[2]}`
+            : `Format kode lokasi: ${CONTOH_KODE_LOKASI} (freezer-rak)`}
+        </Text>
+
         {/* Status Ketersediaan */}
         <View style={styles.statusCard}>
           <View style={styles.statusRow}>
@@ -394,6 +437,8 @@ const styles = StyleSheet.create({
   twoCol: { flexDirection: 'row', gap: 12, marginTop: 18 },
   prefix: { fontSize: 14, fontWeight: '700', color: '#0F172A' },
   suffix: { fontSize: 12, color: '#94A3B8' },
+  // [DITAMBAHKAN - Fitur Lokasi] teks bantuan di bawah input kode lokasi
+  lokasiHint: { fontSize: 11, color: '#64748B', marginTop: 6, marginBottom: 4 },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',

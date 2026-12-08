@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router'; // [DIUBAH]
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useProducts } from '../../context/ProductContext';
+import { labelLokasi } from '../../utils/lokasi'; // [DITAMBAHKAN - Fitur Lokasi]
 
 const rupiah = (n) => `Rp${Number(n).toLocaleString('id-ID')}`;
 const angka = (teks) => parseInt(String(teks).replace(/\D/g, ''), 10) || 0;
@@ -150,6 +151,13 @@ export default function PenjualanScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.nama} numberOfLines={2}>{p.nama}</Text>
                 <Text style={styles.sku}>{p.sku}</Text>
+                {/* [DITAMBAHKAN - Fitur Lokasi] kode rak, membantu kasir ambil barang */}
+                {!!labelLokasi(p) && (
+                  <View style={styles.lokasiRow}>
+                    <MaterialCommunityIcons name="snowflake" size={11} color="#0052CC" />
+                    <Text style={styles.lokasiText}>{labelLokasi(p)}</Text>
+                  </View>
+                )}
                 <Text style={styles.harga}>{p.harga}</Text>
                 <Text style={[styles.stok, habis && { color: '#B91C1C' }]}>
                   {habis ? 'Stok habis' : `Stok: ${stok} pcs`}
@@ -235,6 +243,9 @@ const styles = StyleSheet.create({
   image: { width: '100%', height: '100%' },
   nama: { fontSize: 13, fontWeight: '700', color: '#0F172A' },
   sku: { fontSize: 11, color: '#94A3B8', marginTop: 2 },
+  // [DITAMBAHKAN - Fitur Lokasi] kode rak di bawah SKU
+  lokasiRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
+  lokasiText: { fontSize: 10, color: '#0052CC', fontWeight: '600' },
   harga: { fontSize: 14, fontWeight: '700', color: '#0052CC', marginTop: 3 },
   stok: { fontSize: 11, color: '#64748B', marginTop: 2 },
   tambahBtn: {

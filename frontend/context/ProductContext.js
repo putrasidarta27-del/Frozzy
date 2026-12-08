@@ -6,6 +6,7 @@ import {
   tambahProdukKeServer,
   ubahProdukDiServer,
   hapusProdukDiServer,
+  ubahLokasiProdukDiServer,
 } from '../services/produkService';
 
 const ProductContext = createContext();
@@ -36,6 +37,11 @@ function dariDatabase(row) {
     // [DITAMBAHKAN - FND-014] batas stok minimum per produk dari database
     stokMin: row.stok_minimum !== null && row.stok_minimum !== undefined ? Number(row.stok_minimum) : 10,
     lokasi: row.lokasi || '', // [DITAMBAHKAN - US-12] lokasi freezer dari database
+    // [DITAMBAHKAN - Fitur Lokasi] kode rak yang dibaca pegawai, mis. FZ-A02-R01
+    kodeLokasi: row.kode_lokasi || '',
+    namaFreezer: row.nama_freezer || '',
+    kodeRak: row.kode_rak || '',
+    idLokasi: row.id_lokasi ?? null,
     temp: '-18°C',
     image,
     deskripsi: row.deskripsi || '',
@@ -51,7 +57,9 @@ function keDataServer(p) {
   if (p.harga !== undefined) data.harga_jual = String(p.harga).replace(/\D/g, '');
   if (p.stok !== undefined) data.stok_terakhir = String(parseInt(p.stok, 10) || 0);
   if (p.stokMin !== undefined) data.stok_minimum = String(parseInt(p.stokMin, 10) || 0); // [DITAMBAHKAN - FND-014]
-  if (p.lokasi !== undefined && p.lokasi !== '') data.lokasi = p.lokasi; // [DITAMBAHKAN - US-12]
+  // [DITAMBAHKAN - Fitur Lokasi] backend memprioritaskan kode_lokasi bila dikirim
+  if (p.kodeLokasi !== undefined && p.kodeLokasi !== '') data.kode_lokasi = p.kodeLokasi;
+  else if (p.lokasi !== undefined && p.lokasi !== '') data.lokasi = p.lokasi; // [DITAMBAHKAN - US-12]
   if (p.deskripsi !== undefined) data.deskripsi = p.deskripsi;
   return data;
 }
@@ -107,9 +115,19 @@ export function ProductProvider({ children }) {
     setProdukList((prev) => prev.filter((p) => p.id !== id));
   };
 
+  // [DITAMBAHKAN - Fitur Lokasi] Ubah HANYA kode lokasi produk lewat endpoint
+  // khusus PUT /produk/:id/lokasi. Harga & stok tidak ikut terkirim sehingga
+  // tidak mungkin berubah karena perubahan lokasi.
+  const ubahLokasi = async (id, kodeLokasi) => {
+    const row = await ubahLokasiProdukDiServer(token, id, kodeLokasi);
+    const tersimpan = dariDatabase(row);
+    setProdukList((prev) => prev.map((p) => (p.id === id ? tersimpan : p)));
+    return tersimpan;
+  };
+
   return (
     <ProductContext.Provider
-      value={{ produkList, loading, refresh: muatProduk, addProduct, updateProduct, deleteProduct }}
+      value={{ produkList, loading, refresh: muatProduk, addProduct, updateProduct, deleteProduct, ubahLokasi }}
     >
       {children}
     </ProductContext.Provider>

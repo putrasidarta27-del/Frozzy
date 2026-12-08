@@ -6,6 +6,7 @@ import { useProducts } from '../../context/ProductContext'; // Pastikan import i
 import { router } from 'expo-router';
 import BottomNav from '../../components/BottomNav';
 import NotifBell from '../../components/NotifBell';
+import { labelLokasi } from '../../utils/lokasi'; // [DITAMBAHKAN - Fitur Lokasi]
 
 // [DITAMBAHKAN] Batas stok menipis. Stok di bawah atau sama dengan angka ini tampil kuning,
 // di atasnya tampil biru (sesuai Figma). Ubah angkanya kalau perlu.
@@ -35,7 +36,9 @@ export default function ProdukScreen() {
 
   // [DIUBAH - US-12] Kategori & lokasi dibentuk dari data produk (database), bukan hard-code
   const kategoriUnik = [...new Set(produkList.map((p) => p.kategori).filter(Boolean))];
-  const lokasiUnik = [...new Set(produkList.map((p) => p.lokasi).filter(Boolean))];
+  // [DITAMBAHKAN - Fitur Lokasi] filter memakai KODE lokasi (FZ-A02-R01) yang
+  // dibaca pegawai di freezer; produk lama tanpa kode memakai nama lokasi.
+  const lokasiUnik = [...new Set(produkList.map((p) => labelLokasi(p)).filter(Boolean))];
 
   const categoriesData = [
     { label: 'Semua Kategori', desc: 'Tampilkan seluruh komoditas', icon: 'view-grid-outline' },
@@ -51,9 +54,9 @@ export default function ProdukScreen() {
     const matchesCategory = 
       selectedCategory === 'Semua Kategori' || item.kategori === selectedCategory;
 
-    // [DITAMBAHKAN - US-12]
+    // [DITAMBAHKAN - US-12] [DIUBAH - Fitur Lokasi] cocokkan kode lokasi produk
     const matchesLokasi =
-      selectedLokasi === 'Semua Lokasi' || item.lokasi === selectedLokasi;
+      selectedLokasi === 'Semua Lokasi' || labelLokasi(item) === selectedLokasi;
 
     return matchesSearch && matchesCategory && matchesLokasi;
   });
@@ -182,6 +185,7 @@ export default function ProdukScreen() {
                   stok: item.stok,
                   temp: item.temp,
                   lokasi: item.lokasi,
+                  kodeLokasi: item.kodeLokasi, // [DITAMBAHKAN - Fitur Lokasi]
                 }
               })}
               activeOpacity={0.8}
@@ -223,11 +227,14 @@ export default function ProdukScreen() {
                   <Text style={styles.skuText}>{item.sku}</Text>
                 </View>
 
-                {/* [DITAMBAHKAN - US-12] lokasi freezer dari database */}
-                {!!item.lokasi && (
+                {/* [DITAMBAHKAN - US-12] [DIUBAH - Fitur Lokasi] kode lokasi rak dari database */}
+                {!!labelLokasi(item) && (
                   <View style={styles.lokasiRow}>
                     <MaterialCommunityIcons name="snowflake" size={12} color="#0052CC" />
-                    <Text style={styles.lokasiText}>{item.lokasi}</Text>
+                    <Text style={styles.lokasiText}>{labelLokasi(item)}</Text>
+                    {!!item.namaFreezer && (
+                      <Text style={styles.lokasiFreezerText}>· Freezer {item.namaFreezer}</Text>
+                    )}
                   </View>
                 )}
 
@@ -415,6 +422,8 @@ export default function ProdukScreen() {
                   params: {
                     id: item.id, nama: item.nama, kategori: item.kategori, sku: item.sku,
                     harga: item.harga, stok: item.stok, temp: item.temp, lokasi: item.lokasi,
+                    // [DITAMBAHKAN - Fitur Lokasi] kode rak diteruskan ke layar detail
+                    kodeLokasi: item.kodeLokasi,
                   },
                 });
               }}
@@ -777,6 +786,11 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: '#0052CC',
     fontWeight: '600',
+  },
+  // [DITAMBAHKAN - Fitur Lokasi] nama freezer di samping kode rak
+  lokasiFreezerText: {
+    fontSize: 10,
+    color: '#64748B',
   },
   // [DITAMBAHKAN - US-12] chip lokasi di modal filter
   modalSectionLabel: {

@@ -67,6 +67,11 @@ function dariServer(row) {
       harga: i.harga_satuan,
       subtotal: i.subtotal,
       imageUrl: i.image_url,
+      // [DITAMBAHKAN - Fitur Lokasi] lokasi rak saat barang diambil
+      kodeLokasi: i.kode_lokasi || '',
+      lokasi: i.lokasi || '',
+      namaFreezer: i.nama_freezer || '',
+      kodeRak: i.kode_rak || '',
     })),
   };
 }
