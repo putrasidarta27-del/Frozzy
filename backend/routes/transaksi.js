@@ -28,7 +28,7 @@ function keAngka(v) {
 }
 
 const SELECT_HEADER = `
-  SELECT t.id_transaksi, t.id_user, t.tgl_transaksi, t.total_transaksi,
+  SELECT t.id_transaksi, t.id_user, t.nama_pembeli, t.tgl_transaksi, t.total_transaksi,
          t.kanal_penjualan, t.kanal, t.metode_transaksi, t.status_pembayaran, t.order_id_midtrans, u.nama AS kasir,
          (SELECT COALESCE(SUM(d.jumlah_transaksi), 0)
             FROM detail_transaksi d WHERE d.id_transaksi = t.id_transaksi) AS jumlah_item
@@ -40,6 +40,7 @@ function formatHeader(row) {
   return {
     id_transaksi: row.id_transaksi,
     kode: buatKode(row.tgl_transaksi, row.id_transaksi),
+    nama_pembeli: row.nama_pembeli || null,
     tanggal: row.tgl_transaksi,
     total_transaksi: row.total_transaksi,
     metode: row.metode_transaksi,
@@ -96,6 +97,9 @@ router.post('/', async (req, res) => {
   }
   const kanalAngka = KANAL_VALID[namaKanal];
 
+  const namaPembeliMentah = req.body.nama_pembeli ?? req.body.namaPembeli;
+  const namaPembeli = typeof namaPembeliMentah === 'string' ? namaPembeliMentah.trim().slice(0, 100) || null : null;
+
   // Gabungkan item yang produknya sama
   const gabung = new Map();
   for (const it of mentah) {
@@ -141,8 +145,8 @@ router.post('/', async (req, res) => {
     }
 
     const [hasil] = await conn.query(
-      'INSERT INTO transaksi (id_user, total_transaksi, kanal_penjualan, kanal, metode_transaksi) VALUES (?, ?, ?, ?, ?)',
-      [Number(req.user.sub), total, kanalAngka, namaKanal, metode]
+      'INSERT INTO transaksi (id_user, nama_pembeli, total_transaksi, kanal_penjualan, kanal, metode_transaksi) VALUES (?, ?, ?, ?, ?, ?)',
+      [Number(req.user.sub), namaPembeli, total, kanalAngka, namaKanal, metode]
     );
     const idTransaksi = hasil.insertId;
 

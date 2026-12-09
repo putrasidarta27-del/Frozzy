@@ -16,7 +16,7 @@
 //   - mengembalikan { ok, uri, dibagikan, pesan } yang seragam,
 //   - memakai opsi share yang valid untuk kedua platform (UTI & mimeType).
 
-import { Platform } from 'react-native';
+import { Platform, Linking } from 'react-native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 
@@ -80,6 +80,7 @@ export function buatHtmlStruk(trx) {
     <div class="garis"></div>
     <table class="meta">
       <tr><td>No. Transaksi</td><td>${escapeHtml(trx.id)}</td></tr>
+      ${trx?.namaPembeli ? `<tr><td>Pembeli</td><td>${escapeHtml(trx.namaPembeli)}</td></tr>` : ''}
       <tr><td>Tanggal</td><td>${escapeHtml(trx.tanggalLengkap)}, ${escapeHtml(trx.jam)} WIB</td></tr>
       <tr><td>Kasir</td><td>${escapeHtml(trx.kasir || '-')}</td></tr>
       <tr><td>Kanal</td><td>${escapeHtml(trx.kanal || 'Toko')}</td></tr>
@@ -175,6 +176,135 @@ export async function cetakStruk(trx) {
     // Di iOS menutup dialog print menolak promise; itu bukan error.
     if (/cancel|dismiss/i.test(e?.message || '')) return { ok: true, dibatalkan: true };
     return { ok: false, pesan: pesanError(e) };
+  }
+}
+
+// Ambil nama pembeli otomatis dari data transaksi; jika kosong gunakan "Kak".
+export function ambilNamaPembeli(trx) {
+  const mentah = trx?.namaPembeli ?? trx?.nama_pembeli ?? trx?.pelanggan?.nama ?? trx?.namaPelanggan ?? '';
+  const bersih = String(mentah).trim();
+  return bersih || 'Kak';
+}
+
+// Normalisasi nomor WhatsApp pembeli (08xxx / +628xxx / 628xxx -> 628xxx).
+export function normalisasiNomorWa(nomorHp) {
+  const digits = String(nomorHp ?? '').replace(/\D/g, '');
+  if (!digits) {
+    return { ok: false, nomor: '', pesan: 'Masukkan nomor WhatsApp pembeli terlebih dahulu.' };
+  }
+  let nomor = digits;
+  if (nomor.startsWith('0')) nomor = `62${nomor.slice(1)}`;
+  else if (nomor.startsWith('8')) nomor = `62${nomor}`;
+
+  if (!/^\d{9,15}$/.test(nomor)) {
+    return { ok: false, nomor: '', pesan: 'Format nomor WhatsApp tidak valid (contoh: 081234567890).' };
+  }
+  return { ok: true, nomor };
+}
+
+// Bangun pesan teks struk WhatsApp sesuai template baku Frozzy.
+export function buatPesanWhatsApp(trx) {
+  const namaPembeli = ambilNamaPembeli(trx);
+  const nomorTransaksi = trx?.id || trx?.kode || '-';
+  const tanggalTransaksi = trx?.tanggalLengkap || trx?.tanggalPendek || '-';
+  const waktuTransaksi = trx?.jam ? `${trx.jam} WIB` : '-';
+  const namaKasir = trx?.kasir || '-';
+  const items = Array.isArray(trx?.items) ? trx.items : [];
+
+  const detailPembelian =
+    items.length > 0
+      ? items
+          .map((item, idx) => {
+            const qty = Number(item?.qty ?? item?.jumlah ?? 0);
+            const harga = Number(item?.harga ?? item?.harga_satuan ?? 0);
+            const subtotalItem = Number(item?.subtotal ?? qty * harga);
+            return `${idx + 1}. ${item?.nama || item?.nama_produk || '-'}\n   ${qty} x ${rupiah(harga)} = ${rupiah(subtotalItem)}`;
+          })
+          .join('\n')
+      : '-';
+
+  const diskon = Math.max(0, Number(trx?.diskon ?? 0) || 0);
+  const total = Number(trx?.total ?? trx?.total_transaksi ?? 0) || 0;
+  const subtotalItem = items.reduce((sum, item) => {
+    const qty = Number(item?.qty ?? item?.jumlah ?? 0);
+    const harga = Number(item?.harga ?? item?.harga_satuan ?? 0);
+    return sum + Number(item?.subtotal ?? qty * harga);
+  }, 0);
+  const subtotal = trx?.subtotal != null ? Number(trx.subtotal) : subtotalItem > 0 ? subtotalItem : total + diskon;
+  const barisDiskon = diskon > 0 ? `\nDiskon: ${rupiah(diskon)}` : '';
+
+  const metode = trx?.metode || trx?.metode_transaksi || '-';
+  const statusMentah = trx?.status || trx?.status_pembayaran || 'Lunas';
+  const statusPembayaran =
+    !statusMentah || /^(lunas|berhasil)$/i.test(String(statusMentah).trim())
+      ? '✅ BERHASIL'
+      : String(statusMentah).trim().toUpperCase();
+
+  return [
+    'Halo Kak! 👋😊',
+    '',
+    'Terima kasih sudah berbelanja di *FROZZY* 🍦',
+    '',
+    `Berikut detail transaksi pembelian *${namaPembeli}*:`,
+    '',
+    '🧾 *STRUK PEMBELIAN FROZZY*',
+    '━━━━━━━━━━━━━━━━━━',
+    '',
+    '📌 *INFORMASI TRANSAKSI*',
+    '',
+    `No. Transaksi: ${nomorTransaksi}`,
+    `Tanggal: ${tanggalTransaksi}`,
+    `Waktu: ${waktuTransaksi}`,
+    `Kasir: ${namaKasir}`,
+    '',
+    '━━━━━━━━━━━━━━━━━━',
+    '',
+    '🛒 *DETAIL PEMBELIAN*',
+    '',
+    detailPembelian,
+    '',
+    '━━━━━━━━━━━━━━━━━━',
+    '',
+    '💰 *RINCIAN PEMBAYARAN*',
+    '',
+    `Subtotal: ${rupiah(subtotal)}${barisDiskon}`,
+    '',
+    `*TOTAL PEMBAYARAN: ${rupiah(total)}*`,
+    '',
+    `Metode Pembayaran: ${metode}`,
+    `Status Pembayaran: ${statusPembayaran}`,
+    '',
+    '━━━━━━━━━━━━━━━━━━',
+    '',
+    '💙 Terima kasih telah berbelanja di Frozzy!',
+    '',
+    'Kami tunggu kedatangan kembali.',
+    '',
+    '*FROZZY – Fresh & Happy* ❄️',
+  ].join('\n');
+}
+
+// Buka WhatsApp ke nomor pembeli dengan pesan struk transaksi terpilih.
+export async function kirimStrukWhatsApp(trx, nomorHp) {
+  if (!trx) {
+    return { ok: false, pesan: 'Data transaksi tidak ditemukan.' };
+  }
+  const hasilNomor = normalisasiNomorWa(nomorHp);
+  if (!hasilNomor.ok) {
+    return { ok: false, pesan: hasilNomor.pesan };
+  }
+
+  const pesanTeks = buatPesanWhatsApp(trx);
+  const url = `https://wa.me/${hasilNomor.nomor}?text=${encodeURIComponent(pesanTeks)}`;
+
+  try {
+    await Linking.openURL(url);
+    return { ok: true, url, pesanTeks };
+  } catch (e) {
+    return {
+      ok: false,
+      pesan: e?.message || 'Tidak dapat membuka WhatsApp di perangkat ini.',
+    };
   }
 }
 

@@ -3,7 +3,8 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTransaksi } from '../../context/TransaksiContext';
-import { bagikanStrukPdf, cetakStruk, bisaBagikanStruk } from '../../utils/struk'; // [DITAMBAHKAN - Fitur Share Struk]
+import { bagikanStrukPdf, cetakStruk, bisaBagikanStruk, ambilNamaPembeli } from '../../utils/struk'; // [DITAMBAHKAN - Fitur Share Struk]
+import ModalWhatsAppStruk from '../../components/ModalWhatsAppStruk';
 import { useState, useEffect } from 'react'; // [DITAMBAHKAN - Fitur Share Struk]
 
 const rupiah = (n) => `Rp${Number(n).toLocaleString('id-ID')}`;
@@ -18,6 +19,7 @@ export default function PenjualanSuksesScreen() {
   const [sedangCetak, setSedangCetak] = useState(false);
   // [DITAMBAHKAN - Fitur Share Struk] apakah share sheet tersedia di perangkat ini
   const [bisaBerbagi, setBisaBerbagi] = useState(false);
+  const [modalWaVisible, setModalWaVisible] = useState(false);
 
   // Transaksi yang baru dibuat ada di urutan teratas daftar
   const trxRingkas = transaksiList.find((t) => t.id === params.id) || transaksiList[0];
@@ -134,6 +136,10 @@ export default function PenjualanSuksesScreen() {
             <View style={styles.divider} />
 
             <View style={styles.rowBetween}>
+              <Text style={styles.label}>Pembeli</Text>
+              <Text style={styles.value}>{ambilNamaPembeli(trx)}</Text>
+            </View>
+            <View style={[styles.rowBetween, { marginTop: 8 }]}>
               <Text style={styles.label}>Metode Pembayaran</Text>
               <Text style={styles.value}>{trx.metode}</Text>
             </View>
@@ -173,35 +179,47 @@ export default function PenjualanSuksesScreen() {
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        {trx && bisaBerbagi && (
+        {trx && (
           <TouchableOpacity
-            style={styles.pdfBtn}
-            onPress={bagikanStruk}
-            disabled={sedangBagikan}
+            style={styles.waBtn}
+            onPress={() => setModalWaVisible(true)}
             activeOpacity={0.85}
           >
-            {sedangBagikan ? (
-              <ActivityIndicator size="small" color="#FFFFFF" />
-            ) : (
-              <MaterialCommunityIcons name="share-variant" size={21} color="#FFFFFF" />
-            )}
-            <Text style={styles.primaryText}>{sedangBagikan ? 'Menyiapkan struk...' : 'Bagikan Struk'}</Text>
+            <MaterialCommunityIcons name="whatsapp" size={21} color="#FFFFFF" />
+            <Text style={styles.primaryText}>Kirim Struk via WhatsApp</Text>
           </TouchableOpacity>
         )}
         {trx && (
-          <TouchableOpacity
-            style={styles.outlineBtn}
-            onPress={cetakStrukSekarang}
-            disabled={sedangCetak}
-            activeOpacity={0.7}
-          >
-            {sedangCetak ? (
-              <ActivityIndicator size="small" color="#0052CC" />
-            ) : (
-              <MaterialCommunityIcons name="printer-outline" size={20} color="#0052CC" />
+          <View style={styles.shareRow}>
+            {bisaBerbagi && (
+              <TouchableOpacity
+                style={[styles.pdfBtn, { flex: 1 }]}
+                onPress={bagikanStruk}
+                disabled={sedangBagikan}
+                activeOpacity={0.85}
+              >
+                {sedangBagikan ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <MaterialCommunityIcons name="share-variant" size={20} color="#FFFFFF" />
+                )}
+                <Text style={styles.primaryText}>{sedangBagikan ? 'Menyiapkan...' : 'Bagikan PDF'}</Text>
+              </TouchableOpacity>
             )}
-            <Text style={styles.outlineText}>Cetak / Simpan PDF</Text>
-          </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.outlineBtn, { flex: 1 }]}
+              onPress={cetakStrukSekarang}
+              disabled={sedangCetak}
+              activeOpacity={0.7}
+            >
+              {sedangCetak ? (
+                <ActivityIndicator size="small" color="#0052CC" />
+              ) : (
+                <MaterialCommunityIcons name="printer-outline" size={20} color="#0052CC" />
+              )}
+              <Text style={styles.outlineText}>Cetak / PDF</Text>
+            </TouchableOpacity>
+          </View>
         )}
         <TouchableOpacity style={styles.primaryBtn} onPress={() => router.replace('/(app)/penjualan')} activeOpacity={0.85}>
           <MaterialCommunityIcons name="plus-circle-outline" size={20} color="#FFFFFF" />
@@ -225,13 +243,19 @@ export default function PenjualanSuksesScreen() {
           <Text style={styles.secondaryText}>Kembali ke Beranda</Text>
         </TouchableOpacity>
       </View>
+
+      <ModalWhatsAppStruk
+        visible={modalWaVisible}
+        trx={trx}
+        onClose={() => setModalWaVisible(false)}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#F8FAFC' },
-  scrollContent: { alignItems: 'center', paddingHorizontal: 20, paddingTop: 60, paddingBottom: 270 },
+  scrollContent: { alignItems: 'center', paddingHorizontal: 20, paddingTop: 60, paddingBottom: 320 },
   successOuter: {
     width: 120, height: 120, borderRadius: 60, backgroundColor: '#E6F9EF',
     justifyContent: 'center', alignItems: 'center', marginBottom: 24,
@@ -284,6 +308,16 @@ const styles = StyleSheet.create({
     position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#F8FAFC',
     paddingHorizontal: 20, paddingTop: 12, gap: 10,
   },
+  waBtn: {
+    flexDirection: 'row',
+    backgroundColor: '#16A34A',
+    paddingVertical: 15,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  shareRow: { flexDirection: 'row', gap: 10 },
   pdfBtn: {
     flexDirection: 'row',
     backgroundColor: '#15803D',

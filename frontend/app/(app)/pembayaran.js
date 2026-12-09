@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -23,6 +23,7 @@ export default function PembayaranScreen() {
   const [payment, setPayment] = useState(null);
   // [DITAMBAHKAN - FND-002] kanal penjualan: toko/offline atau online (manual)
   const [kanal, setKanal] = useState(params.kanal === 'Online' ? 'Online' : 'Toko');
+  const [namaPembeli, setNamaPembeli] = useState('');
 
   // Keranjang dikirim dari layar sebelumnya: [{ id_produk, jumlah }]
   let keranjang = [];
@@ -88,13 +89,13 @@ export default function PembayaranScreen() {
     try {
       const items = keranjang.map((k) => ({ id_produk: k.id_produk, jumlah: k.jumlah }));
       if (['QRIS', 'Transfer'].includes(metode)) {
-        const result = await mulaiPembayaranDigital(metode, items, bank);
+        const result = await mulaiPembayaranDigital(metode, items, bank, namaPembeli);
         setPayment(result);
         refreshProduk();
         setMemproses(false);
         return;
       }
-      const trx = await buatTransaksi(metode, items, kanal);
+      const trx = await buatTransaksi(metode, items, kanal, namaPembeli);
       // Tutup layar penjualan dan pembayaran, supaya keranjang lama tidak tersisa
       if (router.canDismiss()) router.dismissAll();
       router.replace({
@@ -276,31 +277,54 @@ export default function PembayaranScreen() {
 
           {/* [DITAMBAHKAN - FND-002] Pilih kanal penjualan (Toko / Online manual) */}
           {!payment && (
-            <View style={styles.kanalWrap}>
-              <Text style={styles.kanalLabel}>Kanal Penjualan</Text>
-              <View style={styles.kanalRow}>
-                {[
-                  { key: 'Toko', label: 'Toko / Offline', icon: 'storefront-outline' },
-                  { key: 'Online', label: 'Online (manual)', icon: 'cellphone-link' },
-                ].map((k) => {
-                  const aktif = kanal === k.key;
-                  return (
-                    <TouchableOpacity
-                      key={k.key}
-                      style={[styles.kanalChip, aktif && styles.kanalChipActive]}
-                      onPress={() => setKanal(k.key)}
-                      activeOpacity={0.8}
-                    >
-                      <MaterialCommunityIcons name={k.icon} size={16} color={aktif ? '#FFFFFF' : '#475569'} />
-                      <Text style={[styles.kanalChipText, aktif && styles.kanalChipTextActive]}>{k.label}</Text>
+            <>
+              <View style={styles.kanalWrap}>
+                <Text style={styles.kanalLabel}>Nama Pembeli (Opsional)</Text>
+                <View style={styles.pembeliBox}>
+                  <MaterialCommunityIcons name="account-outline" size={18} color="#64748B" />
+                  <TextInput
+                    style={styles.pembeliInput}
+                    placeholder="Kosongkan jika ingin disapa 'Kak'"
+                    placeholderTextColor="#94A3B8"
+                    value={namaPembeli}
+                    onChangeText={setNamaPembeli}
+                    maxLength={100}
+                    editable={!memproses}
+                  />
+                  {namaPembeli.length > 0 && (
+                    <TouchableOpacity onPress={() => setNamaPembeli('')}>
+                      <MaterialCommunityIcons name="close-circle" size={18} color="#94A3B8" />
                     </TouchableOpacity>
-                  );
-                })}
+                  )}
+                </View>
               </View>
-              <Text style={styles.kanalHint}>
-                Pesanan online dicatat manual. Integrasi marketplace otomatis tidak termasuk.
-              </Text>
-            </View>
+
+              <View style={styles.kanalWrap}>
+                <Text style={styles.kanalLabel}>Kanal Penjualan</Text>
+                <View style={styles.kanalRow}>
+                  {[
+                    { key: 'Toko', label: 'Toko / Offline', icon: 'storefront-outline' },
+                    { key: 'Online', label: 'Online (manual)', icon: 'cellphone-link' },
+                  ].map((k) => {
+                    const aktif = kanal === k.key;
+                    return (
+                      <TouchableOpacity
+                        key={k.key}
+                        style={[styles.kanalChip, aktif && styles.kanalChipActive]}
+                        onPress={() => setKanal(k.key)}
+                        activeOpacity={0.8}
+                      >
+                        <MaterialCommunityIcons name={k.icon} size={16} color={aktif ? '#FFFFFF' : '#475569'} />
+                        <Text style={[styles.kanalChipText, aktif && styles.kanalChipTextActive]}>{k.label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <Text style={styles.kanalHint}>
+                  Pesanan online dicatat manual. Integrasi marketplace otomatis tidak termasuk.
+                </Text>
+              </View>
+            </>
           )}
         </View>
 
@@ -388,6 +412,12 @@ const styles = StyleSheet.create({
   metodeLabel: { flex: 1, fontSize: 14, fontWeight: '700', color: '#0F172A' },
   // [DITAMBAHKAN - FND-002] kanal penjualan
   kanalWrap: { marginTop: 16 },
+  pembeliBox: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, height: 44,
+    borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12,
+    paddingHorizontal: 12, backgroundColor: '#FFFFFF',
+  },
+  pembeliInput: { flex: 1, fontSize: 13, color: '#0F172A' },
   kanalLabel: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 8 },
   kanalRow: { flexDirection: 'row', gap: 8 },
   kanalChip: {

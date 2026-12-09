@@ -58,6 +58,8 @@ router.post('/create', wajibLogin, async (req, res, next) => {
   }
   const bank = paymentType === 'Transfer' ? String(req.body.bank || '').toLowerCase() : null;
   if (paymentType === 'Transfer' && !['bca', 'bni', 'bri', 'mandiri', 'permata'].includes(bank)) return res.status(400).json({ pesan: 'Bank VA tidak didukung' });
+  const namaPembeliMentah = req.body.nama_pembeli ?? req.body.namaPembeli;
+  const namaPembeli = typeof namaPembeliMentah === 'string' ? namaPembeliMentah.trim().slice(0, 100) || null : null;
   const conn = await pool.getConnection(); let committed = false; let idTransaksi;
   try {
     await conn.beginTransaction();
@@ -69,7 +71,7 @@ router.post('/create', wajibLogin, async (req, res, next) => {
       return sum + p.harga_jual * quantities.get(p.id_produk);
     }, 0);
     const orderId = `FROZZY-${Date.now()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
-    const [result] = await conn.query('INSERT INTO transaksi (id_user,total_transaksi,kanal_penjualan,kanal,metode_transaksi,order_id_midtrans,status_pembayaran,midtrans_payment_type,midtrans_bank) VALUES (?,?,?,?,?,?,?,?,?)', [req.user.sub,total,KANAL_TOKO,'Toko',paymentType,orderId,'Pending',paymentType,bank]);
+    const [result] = await conn.query('INSERT INTO transaksi (id_user,nama_pembeli,total_transaksi,kanal_penjualan,kanal,metode_transaksi,order_id_midtrans,status_pembayaran,midtrans_payment_type,midtrans_bank) VALUES (?,?,?,?,?,?,?,?,?,?)', [req.user.sub,namaPembeli,total,KANAL_TOKO,'Toko',paymentType,orderId,'Pending',paymentType,bank]);
     idTransaksi = result.insertId;
     for (const p of products) await conn.query('INSERT INTO detail_transaksi (id_transaksi,id_produk,jumlah_transaksi,harga_satuan,subtotal) VALUES (?,?,?,?,?)', [idTransaksi,p.id_produk,quantities.get(p.id_produk),p.harga_jual,p.harga_jual * quantities.get(p.id_produk)]);
     await conn.commit(); committed = true;

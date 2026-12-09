@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS `produk` (
 CREATE TABLE IF NOT EXISTS `transaksi` (
   `id_transaksi` int(11) NOT NULL AUTO_INCREMENT,
   `id_user` int(11) NOT NULL,
+  `nama_pembeli` varchar(100) DEFAULT NULL,
   `tgl_transaksi` datetime NOT NULL DEFAULT current_timestamp(),
   `total_transaksi` int(11) NOT NULL,
   `kanal_penjualan` tinyint(1) NOT NULL,

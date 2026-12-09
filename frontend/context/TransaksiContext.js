@@ -48,6 +48,7 @@ function dariServer(row) {
   return {
     id: row.kode, // contoh: TRX-20261118-001
     idTransaksi: row.id_transaksi,
+    namaPembeli: row.nama_pembeli || '',
     tanggalPendek: w.tanggalPendek,
     tanggalLengkap: w.tanggalLengkap,
     jam: w.jam,
@@ -104,8 +105,8 @@ export function TransaksiProvider({ children }) {
 
   // Simpan penjualan. items: [{ id_produk, jumlah }]. Mengembalikan transaksi lengkap.
   // [DIUBAH - FND-002] kanal: 'Toko' (default) atau 'Online'
-  const buatTransaksi = async (metode, items, kanal = 'Toko') => {
-    const row = await buatTransaksiDiServer(token, metode, items, kanal);
+  const buatTransaksi = async (metode, items, kanal = 'Toko', namaPembeli = '') => {
+    const row = await buatTransaksiDiServer(token, metode, items, kanal, namaPembeli);
     const trx = dariServer(row);
     setTransaksiList((prev) => [trx, ...prev]);
     refreshProduk(); // stok di katalog ikut diperbarui
@@ -113,7 +114,8 @@ export function TransaksiProvider({ children }) {
   };
 
   // Ambil satu transaksi lengkap dengan itemnya (untuk nota)
-  const mulaiPembayaranDigital = (metode, items, bank) => buatMidtransDiServer(token, metode, items, bank);
+  const mulaiPembayaranDigital = (metode, items, bank, namaPembeli = '') =>
+    buatMidtransDiServer(token, metode, items, bank, namaPembeli);
   const cekStatusPembayaran = (orderId) => cekStatusMidtrans(token, orderId);
 
   const ambilDetail = async (idTransaksi) => {

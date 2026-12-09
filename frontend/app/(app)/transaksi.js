@@ -174,7 +174,7 @@ export default function TransaksiScreen() {
                   <Text style={styles.trxLabel}>{trx.metode}{trx.orderIdMidtrans ? ` · ${trx.orderIdMidtrans}` : ''}</Text>
                   <Text style={styles.trxItems} numberOfLines={1}>
                     {/* [DIUBAH] Sebelumnya hitungItem(trx); sekarang langsung dari server */}
-                    {trx.jumlahItem} item
+                    {trx.jumlahItem} item{trx.namaPembeli ? ` · ${trx.namaPembeli}` : ''}
                   </Text>
                 </View>
                 <View style={styles.totalBox}>

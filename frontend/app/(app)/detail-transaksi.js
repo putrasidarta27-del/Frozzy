@@ -9,7 +9,8 @@ import { useProducts } from '../../context/ProductContext';
 // import { daftarTransaksi, formatRupiah, hitungTotal, hitungItem } from '../../data/transaksiData';
 import { useTransaksi, METODE_PEMBAYARAN } from '../../context/TransaksiContext'; // [DITAMBAHKAN]
 import { BASE_URL } from '../../services/produkService'; // [DITAMBAHKAN]
-import { bagikanStrukPdf, cetakStruk } from '../../utils/struk'; // [DITAMBAHKAN - FND-004]
+import { bagikanStrukPdf, cetakStruk, ambilNamaPembeli } from '../../utils/struk'; // [DITAMBAHKAN - FND-004]
+import ModalWhatsAppStruk from '../../components/ModalWhatsAppStruk';
 
 const formatRupiah = (angka) => `Rp${Number(angka).toLocaleString('id-ID')}`; // [DITAMBAHKAN]
 
@@ -27,6 +28,7 @@ export default function DetailTransaksiScreen() {
   // [DITAMBAHKAN - FND-006] loading state untuk tombol share & print
   const [sedangBagikan, setSedangBagikan] = useState(false);
   const [sedangCetak, setSedangCetak] = useState(false);
+  const [modalWaVisible, setModalWaVisible] = useState(false);
   const header = transaksiList.find((t) => t.id === params.id);
 
   useEffect(() => {
@@ -155,9 +157,15 @@ export default function DetailTransaksiScreen() {
             </View>
           </View>
 
-          <View style={{ marginTop: 12 }}>
-            <Text style={styles.label}>Tanggal & Waktu Transaksi</Text>
-            <Text style={styles.value}>{trx.tanggalLengkap}, {trx.jam} WIB</Text>
+          <View style={[styles.twoCol, { marginTop: 12 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Tanggal & Waktu Transaksi</Text>
+              <Text style={styles.value}>{trx.tanggalLengkap}, {trx.jam} WIB</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.label}>Nama Pembeli</Text>
+              <Text style={styles.value}>{ambilNamaPembeli(trx)}</Text>
+            </View>
           </View>
         </View>
 
@@ -242,6 +250,15 @@ export default function DetailTransaksiScreen() {
             <Text style={styles.grandLabel}>Total Pembayaran</Text>
             <Text style={styles.grandValue}>{formatRupiah(total)}</Text>
           </View>
+
+          <TouchableOpacity
+            style={styles.waActionBtn}
+            onPress={() => setModalWaVisible(true)}
+            activeOpacity={0.85}
+          >
+            <MaterialCommunityIcons name="whatsapp" size={20} color="#FFFFFF" />
+            <Text style={styles.waActionText}>Kirim Struk via WhatsApp</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Barcode */}
@@ -267,6 +284,13 @@ export default function DetailTransaksiScreen() {
             <MaterialCommunityIcons name="printer-outline" size={22} color="#0052CC" />
           )}
         </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.waIconBtn}
+          onPress={() => setModalWaVisible(true)}
+          accessibilityLabel="Kirim Struk via WhatsApp"
+        >
+          <MaterialCommunityIcons name="whatsapp" size={22} color="#FFFFFF" />
+        </TouchableOpacity>
         {/* [DITAMBAHKAN - Fitur Share Struk] tombol bagikan yang jelas di footer */}
         <TouchableOpacity style={styles.shareBtn} onPress={handleBagikan} disabled={sedangBagikan} activeOpacity={0.85}>
           {sedangBagikan ? (
@@ -280,9 +304,15 @@ export default function DetailTransaksiScreen() {
         </TouchableOpacity>
         <TouchableOpacity style={styles.backBtn} onPress={() => router.replace('/(app)/transaksi')} activeOpacity={0.85}>
           <MaterialCommunityIcons name="history" size={20} color="#FFFFFF" />
-          <Text style={styles.backText}>Kembali ke Riwayat</Text>
+          <Text style={styles.backText}>Riwayat</Text>
         </TouchableOpacity>
       </View>
+
+      <ModalWhatsAppStruk
+        visible={modalWaVisible}
+        trx={{ ...trx, kasir }}
+        onClose={() => setModalWaVisible(false)}
+      />
     </View>
   );
 }
@@ -350,6 +380,18 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF', paddingHorizontal: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#E2E8F0',
   },
   printBtn: { width: 50, height: 50, borderRadius: 12, backgroundColor: '#EBF2FF', justifyContent: 'center', alignItems: 'center' },
+  waIconBtn: { width: 50, height: 50, borderRadius: 12, backgroundColor: '#16A34A', justifyContent: 'center', alignItems: 'center' },
+  waActionBtn: {
+    marginTop: 14,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: '#16A34A',
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 8,
+  },
+  waActionText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   // [DITAMBAHKAN - Fitur Share Struk]
   shareBtn: {
     height: 50, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#EBF2FF',

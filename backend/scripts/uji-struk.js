@@ -109,6 +109,108 @@ function namaFileStruk(trx) {
   return `struk-${bersih}.pdf`;
 }
 
+function ambilNamaPembeli(trx) {
+  const mentah = trx?.namaPembeli ?? trx?.nama_pembeli ?? trx?.pelanggan?.nama ?? trx?.namaPelanggan ?? '';
+  const bersih = String(mentah).trim();
+  return bersih || 'Kak';
+}
+
+function normalisasiNomorWa(nomorHp) {
+  const digits = String(nomorHp ?? '').replace(/\D/g, '');
+  if (!digits) {
+    return { ok: false, nomor: '', pesan: 'Masukkan nomor WhatsApp pembeli terlebih dahulu.' };
+  }
+  let nomor = digits;
+  if (nomor.startsWith('0')) nomor = `62${nomor.slice(1)}`;
+  else if (nomor.startsWith('8')) nomor = `62${nomor}`;
+
+  if (!/^\d{9,15}$/.test(nomor)) {
+    return { ok: false, nomor: '', pesan: 'Format nomor WhatsApp tidak valid (contoh: 081234567890).' };
+  }
+  return { ok: true, nomor };
+}
+
+function buatPesanWhatsApp(trx) {
+  const namaPembeli = ambilNamaPembeli(trx);
+  const nomorTransaksi = trx?.id || trx?.kode || '-';
+  const tanggalTransaksi = trx?.tanggalLengkap || trx?.tanggalPendek || '-';
+  const waktuTransaksi = trx?.jam ? `${trx.jam} WIB` : '-';
+  const namaKasir = trx?.kasir || '-';
+  const items = Array.isArray(trx?.items) ? trx.items : [];
+
+  const detailPembelian =
+    items.length > 0
+      ? items
+          .map((item, idx) => {
+            const qty = Number(item?.qty ?? item?.jumlah ?? 0);
+            const harga = Number(item?.harga ?? item?.harga_satuan ?? 0);
+            const subtotalItem = Number(item?.subtotal ?? qty * harga);
+            return `${idx + 1}. ${item?.nama || item?.nama_produk || '-'}\n   ${qty} x ${rupiah(harga)} = ${rupiah(subtotalItem)}`;
+          })
+          .join('\n')
+      : '-';
+
+  const diskon = Math.max(0, Number(trx?.diskon ?? 0) || 0);
+  const total = Number(trx?.total ?? trx?.total_transaksi ?? 0) || 0;
+  const subtotalItem = items.reduce((sum, item) => {
+    const qty = Number(item?.qty ?? item?.jumlah ?? 0);
+    const harga = Number(item?.harga ?? item?.harga_satuan ?? 0);
+    return sum + Number(item?.subtotal ?? qty * harga);
+  }, 0);
+  const subtotal = trx?.subtotal != null ? Number(trx.subtotal) : subtotalItem > 0 ? subtotalItem : total + diskon;
+  const barisDiskon = diskon > 0 ? `\nDiskon: ${rupiah(diskon)}` : '';
+
+  const metode = trx?.metode || trx?.metode_transaksi || '-';
+  const statusMentah = trx?.status || trx?.status_pembayaran || 'Lunas';
+  const statusPembayaran =
+    !statusMentah || /^(lunas|berhasil)$/i.test(String(statusMentah).trim())
+      ? '✅ BERHASIL'
+      : String(statusMentah).trim().toUpperCase();
+
+  return [
+    'Halo Kak! 👋😊',
+    '',
+    'Terima kasih sudah berbelanja di *FROZZY* 🍦',
+    '',
+    `Berikut detail transaksi pembelian *${namaPembeli}*:`,
+    '',
+    '🧾 *STRUK PEMBELIAN FROZZY*',
+    '━━━━━━━━━━━━━━━━━━',
+    '',
+    '📌 *INFORMASI TRANSAKSI*',
+    '',
+    `No. Transaksi: ${nomorTransaksi}`,
+    `Tanggal: ${tanggalTransaksi}`,
+    `Waktu: ${waktuTransaksi}`,
+    `Kasir: ${namaKasir}`,
+    '',
+    '━━━━━━━━━━━━━━━━━━',
+    '',
+    '🛒 *DETAIL PEMBELIAN*',
+    '',
+    detailPembelian,
+    '',
+    '━━━━━━━━━━━━━━━━━━',
+    '',
+    '💰 *RINCIAN PEMBAYARAN*',
+    '',
+    `Subtotal: ${rupiah(subtotal)}${barisDiskon}`,
+    '',
+    `*TOTAL PEMBAYARAN: ${rupiah(total)}*`,
+    '',
+    `Metode Pembayaran: ${metode}`,
+    `Status Pembayaran: ${statusPembayaran}`,
+    '',
+    '━━━━━━━━━━━━━━━━━━',
+    '',
+    '💙 Terima kasih telah berbelanja di Frozzy!',
+    '',
+    'Kami tunggu kedatangan kembali.',
+    '',
+    '*FROZZY – Fresh & Happy* ❄️',
+  ].join('\n');
+}
+
 // ------------------------------------------------------------------
 // Data contoh
 // ------------------------------------------------------------------
@@ -183,6 +285,42 @@ const htmlXss = buatHtmlStruk({
 });
 cek('tag script di-escape', !htmlXss.includes('<script>alert'), 'tidak ada tag script mentah');
 cek('nama produk tetap terbaca', htmlXss.includes('&lt;script&gt;'));
+
+console.log('\n[7] Format pesan WhatsApp & ketentuan nama pembeli');
+const waTanpaNama = buatPesanWhatsApp(trxContoh);
+cek('nama pembeli kosong memakai "Kak"', waTanpaNama.includes('Berikut detail transaksi pembelian *Kak*:'));
+cek('template memuat header & penutup FROZZY',
+  waTanpaNama.includes('Halo Kak! 👋😊') &&
+  waTanpaNama.includes('🧾 *STRUK PEMBELIAN FROZZY*') &&
+  waTanpaNama.includes('*FROZZY – Fresh & Happy* ❄️'));
+cek('template memuat informasi transaksi lengkap',
+  waTanpaNama.includes('No. Transaksi: TRX-20261118-001') &&
+  waTanpaNama.includes('Tanggal: 18 November 2026') &&
+  waTanpaNama.includes('Waktu: 14:32 WIB') &&
+  waTanpaNama.includes('Kasir: Budi Santoso'));
+cek('template memuat detail pembelian bernomor',
+  waTanpaNama.includes('1. Nugget Kanzler Kriuk 500g\n   2 x Rp15.000 = Rp30.000') &&
+  waTanpaNama.includes('2. Sosis Sapi Premium 500g\n   1 x Rp19.500 = Rp19.500'));
+cek('baris Diskon disembunyikan saat diskon = 0', !waTanpaNama.includes('Diskon:'));
+cek('status Lunas tampil sebagai ✅ BERHASIL', waTanpaNama.includes('Status Pembayaran: ✅ BERHASIL'));
+
+const trxDenganNama = { ...trxContoh, id: 'TRX-20261118-002', namaPembeli: 'Siti Aminah' };
+const trxLain = { ...trxContoh, id: 'TRX-20261118-003', namaPembeli: 'Andi Wijaya', diskon: 5000, total: 44500 };
+const waSiti = buatPesanWhatsApp(trxDenganNama);
+const waAndi = buatPesanWhatsApp(trxLain);
+cek('nama pembeli otomatis dari data transaksi', waSiti.includes('Berikut detail transaksi pembelian *Siti Aminah*:'));
+cek('nama pembeli sesuai transaksi yang dikirim',
+  waAndi.includes('Berikut detail transaksi pembelian *Andi Wijaya*:') && !waAndi.includes('Siti Aminah'));
+cek('baris Diskon tampil saat diskon > 0',
+  waAndi.includes('Subtotal: Rp49.500\nDiskon: Rp5.000') && waAndi.includes('*TOTAL PEMBAYARAN: Rp44.500*'));
+cek('nama pembeli spasi saja dianggap kosong -> "Kak"',
+  ambilNamaPembeli({ namaPembeli: '   ' }) === 'Kak');
+
+console.log('\n[8] Normalisasi nomor WhatsApp');
+cek('08xxx -> 628xxx', normalisasiNomorWa('0812-3456-7890').nomor === '6281234567890');
+cek('+628xxx -> 628xxx', normalisasiNomorWa('+62 812 3456 7890').nomor === '6281234567890');
+cek('nomor kosong ditolak', !normalisasiNomorWa('').ok);
+cek('nomor terlalu pendek ditolak', !normalisasiNomorWa('0812').ok);
 
 console.log(`\nRingkasan: ${lulus} lulus, ${gagal} gagal`);
 process.exit(gagal > 0 ? 1 : 0);
