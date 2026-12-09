@@ -43,11 +43,11 @@ export function buatTransaksiDiServer(token, metode, items, kanal = 'Toko', nama
   });
 }
 
-export function buatMidtransDiServer(token, metode, items, bank, namaPembeli = '') {
+export function buatMidtransDiServer(token, metode, items, bank, namaPembeli = '', kanal = 'Toko') {
   const nama_pembeli = typeof namaPembeli === 'string' ? namaPembeli.trim() || null : null;
   return kirimJson('/api/midtrans/create', token, {
     method: 'POST',
-    body: JSON.stringify({ metode, items, bank, nama_pembeli }),
+    body: JSON.stringify({ metode, items, bank, nama_pembeli, kanal }),
   });
 }
 

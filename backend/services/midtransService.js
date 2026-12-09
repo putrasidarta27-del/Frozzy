@@ -43,12 +43,13 @@ export const coreApi = new midtransClient.CoreApi(MIDTRANS_CONFIG);
 // Ringkasan error Midtrans yang aman dicatat: tanpa key dan tanpa header Authorization.
 export function ringkasErrorMidtrans(e) {
   return {
-    httpStatus: e?.httpCode ?? e?.ApiResponse?.status_code ?? null,
+    httpStatus: e?.httpStatusCode ?? e?.httpCode ?? e?.ApiResponse?.status_code ?? null,
     statusMessage: e?.ApiResponse?.status_message || e?.ApiResponse?.error_messages?.join(', ') || e?.message || 'unknown',
   };
 }
 
 export function validSignature(orderId, statusCode, grossAmount, signatureKey) {
+  if (!MIDTRANS_CONFIG.serverKey || !signatureKey) return false;
   const expected = crypto.createHash('sha512')
     .update(`${orderId}${statusCode}${grossAmount}${MIDTRANS_CONFIG.serverKey}`)
     .digest('hex');

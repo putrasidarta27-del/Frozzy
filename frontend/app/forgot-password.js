@@ -16,8 +16,10 @@ import { router } from 'expo-router';
 
 export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState('');
+  const [loading, setLoading] = useState(false);
 
   async function lanjutkan() {
+    if (loading) return;
     const emailBersih = email.trim().toLowerCase();
 
     if (!emailBersih) {
@@ -25,6 +27,7 @@ export default function ForgotPasswordScreen() {
       return;
     }
 
+    setLoading(true);
     try {
       const hasil = await apiFetch('/auth/forgot-password', {
         method: 'POST',
@@ -38,6 +41,8 @@ export default function ForgotPasswordScreen() {
       });
     } catch (error) {
       Alert.alert('Gagal', error.message);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -53,7 +58,7 @@ export default function ForgotPasswordScreen() {
 
         <View style={styles.header}>
           <View style={styles.logoBox}>
-            <Text style={styles.logo}>â„</Text>
+            <Text style={styles.logo}>â „</Text>
           </View>
           <Text style={styles.brand}>Frozzy</Text>
           <Text style={styles.subtitle}>Kelola Bisnis Lebih Mudah</Text>
@@ -76,10 +81,15 @@ export default function ForgotPasswordScreen() {
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
+            editable={!loading}
           />
 
-          <TouchableOpacity style={styles.button} onPress={lanjutkan}>
-            <Text style={styles.buttonText}>Kirim Kode OTP â†’</Text>
+          <TouchableOpacity
+            style={[styles.button, loading && { opacity: 0.65 }]}
+            onPress={lanjutkan}
+            disabled={loading}
+          >
+            <Text style={styles.buttonText}>{loading ? 'Mengirim OTP...' : 'Kirim Kode OTP â†’'}</Text>
           </TouchableOpacity>
         </View>
 

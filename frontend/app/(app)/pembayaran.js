@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert } from 'react-native';
+/* global setInterval, clearInterval */
+import { useState, useEffect, useRef } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Image, Alert } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import QRCode from 'react-native-qrcode-svg';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -10,6 +11,15 @@ import { useTransaksi, METODE_PEMBAYARAN } from '../../context/TransaksiContext'
 
 const rupiah = (n) => `Rp${Number(n).toLocaleString('id-ID')}`;
 const angka = (teks) => parseInt(String(teks).replace(/\D/g, ''), 10) || 0;
+
+function formatWaktuMidtrans(nilai) {
+  if (!nilai) return '-';
+  const s = String(nilai).trim();
+  const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s) ? `${s.replace(' ', 'T')}+07:00` : s;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return s;
+  return d.toLocaleString('id-ID');
+}
 
 export default function PembayaranScreen() {
   const params = useLocalSearchParams();
@@ -50,6 +60,38 @@ export default function PembayaranScreen() {
   const adaKurang = !memproses && kurang.length > 0;
 
   const [statusAkhir, setStatusAkhir] = useState(null);
+  const sedangPollingRef = useRef(false);
+
+  // Polling otomatis setiap 5 detik selama pembayaran digital masih Pending
+  useEffect(() => {
+    const orderId = payment?.order_id;
+    if (!orderId || (statusAkhir && statusAkhir !== 'Pending')) return undefined;
+
+    let aktif = true;
+    const intervalId = setInterval(async () => {
+      if (!aktif || sedangPollingRef.current) return;
+      sedangPollingRef.current = true;
+      try {
+        const s = await cekStatusPembayaran(orderId);
+        if (!aktif) return;
+        const hasil = s?.status_pembayaran || 'Pending';
+        setStatusAkhir(hasil);
+        if (hasil === 'Lunas') {
+          refreshProduk();
+          refreshTransaksi();
+        }
+      } catch {
+        // Polling latar belakang: abaikan gangguan jaringan sementara agar UI tetap stabil
+      } finally {
+        sedangPollingRef.current = false;
+      }
+    }, 5000);
+
+    return () => {
+      aktif = false;
+      clearInterval(intervalId);
+    };
+  }, [payment?.order_id, statusAkhir, cekStatusPembayaran, refreshProduk, refreshTransaksi]);
 
   const periksaStatus = async () => {
     if (!payment || memproses) return;
@@ -89,8 +131,9 @@ export default function PembayaranScreen() {
     try {
       const items = keranjang.map((k) => ({ id_produk: k.id_produk, jumlah: k.jumlah }));
       if (['QRIS', 'Transfer'].includes(metode)) {
-        const result = await mulaiPembayaranDigital(metode, items, bank, namaPembeli);
+        const result = await mulaiPembayaranDigital(metode, items, bank, namaPembeli, kanal);
         setPayment(result);
+        setStatusAkhir(result?.status_pembayaran || 'Pending');
         refreshProduk();
         setMemproses(false);
         return;
@@ -214,22 +257,54 @@ export default function PembayaranScreen() {
             {['bca', 'bni', 'bri', 'mandiri', 'permata'].map((b) => <TouchableOpacity key={b} style={[styles.bankBtn, bank === b && styles.metodeRowAktif]} onPress={() => setBank(b)}><Text>{b.toUpperCase()}</Text></TouchableOpacity>)}
           </View>}
           {payment && <View style={styles.paymentBox}>
-            <Text style={styles.sectionTitle}>{metode === 'QRIS' ? 'Scan QRIS' : `Virtual Account ${String(payment.bank || '').toUpperCase()}`}</Text>
+            <Text style={styles.sectionTitle}>
+              {metode === 'QRIS'
+                ? 'Scan QRIS'
+                : String(payment.bank || bank).toLowerCase() === 'mandiri'
+                  ? 'Mandiri Bill Payment'
+                  : `Virtual Account ${String(payment.bank || bank).toUpperCase()}`}
+            </Text>
             <Text style={styles.sumLabel}>Total Pembayaran</Text>
             <Text style={styles.grandValue}>{rupiah(payment.total)}</Text>
             <Text style={styles.sumLabel}>ID Transaksi {payment.order_id}</Text>
-            {payment.qr_string && <QRCode value={payment.qr_string} size={190} />}
-            {payment.qr_string && <Text style={styles.instruksi}>Minta pelanggan memindai QR Code ini dengan aplikasi pembayaran yang mendukung QRIS.</Text>}
-            {payment.va_number && (
+            {metode === 'QRIS' && payment.qr_string && <QRCode value={payment.qr_string} size={190} />}
+            {metode === 'QRIS' && !payment.qr_string && payment.qr_url && (
+              <Image source={{ uri: payment.qr_url }} style={styles.qrImage} resizeMode="contain" />
+            )}
+            {metode === 'QRIS' && !payment.qr_string && !payment.qr_url && (
+              <Text style={styles.instruksiError}>
+                QR Code belum tersedia pada respons Midtrans. Silakan tekan Periksa Status atau buat pembayaran baru.
+              </Text>
+            )}
+            {metode === 'QRIS' && (payment.qr_string || payment.qr_url) && (
+              <Text style={styles.instruksi}>
+                Minta pelanggan memindai QR Code ini dengan aplikasi pembayaran yang mendukung QRIS.
+              </Text>
+            )}
+            {metode === 'Transfer' && payment.biller_code && (
+              <Text style={styles.sumValue}>Kode Perusahaan (Biller): {payment.biller_code}</Text>
+            )}
+            {metode === 'Transfer' && payment.va_number && (
               <>
                 <Text style={styles.va}>{payment.va_number}</Text>
                 <TouchableOpacity onPress={() => Clipboard.setStringAsync(payment.va_number)}>
-                  <Text style={styles.copy}>Salin Nomor VA</Text>
+                  <Text style={styles.copy}>
+                    {payment.biller_code ? 'Salin Kode Bayar' : 'Salin Nomor VA'}
+                  </Text>
                 </TouchableOpacity>
-                <Text style={styles.instruksi}>Minta pelanggan mentransfer sesuai nominal ke nomor Virtual Account di atas.</Text>
+                <Text style={styles.instruksi}>
+                  Minta pelanggan mentransfer sesuai nominal ke nomor Virtual Account di atas.
+                </Text>
               </>
             )}
-            {payment.expiry_time && <Text style={styles.sumLabel}>Batas waktu: {new Date(payment.expiry_time).toLocaleString('id-ID')}</Text>}
+            {metode === 'Transfer' && !payment.va_number && (
+              <Text style={styles.instruksiError}>
+                Nomor Virtual Account belum tersedia pada respons Midtrans. Silakan buat pembayaran baru.
+              </Text>
+            )}
+            {payment.expiry_time && (
+              <Text style={styles.sumLabel}>Batas waktu: {formatWaktuMidtrans(payment.expiry_time)}</Text>
+            )}
             <Text style={styles.pending}>Status: {statusAkhir || 'Pending'}</Text>
             <TouchableOpacity style={[styles.checkBtn, memproses && { opacity: 0.55 }]} onPress={periksaStatus} disabled={memproses}>
               <Text style={styles.checkText}>{memproses ? 'Memeriksa...' : 'Periksa Status'}</Text>
@@ -439,6 +514,8 @@ const styles = StyleSheet.create({
   checkBtn: { backgroundColor: '#0052CC', padding: 12, borderRadius: 8 },
   checkText: { color: '#FFFFFF', fontWeight: '700' },
   instruksi: { fontSize: 12, color: '#1E3A8A', textAlign: 'center', lineHeight: 17 },
+  instruksiError: { fontSize: 12, color: '#B91C1C', textAlign: 'center', lineHeight: 17 },
+  qrImage: { width: 190, height: 190, borderRadius: 8, backgroundColor: '#FFFFFF' },
   kurangCard: {
     backgroundColor: '#FEF2F2', borderRadius: 16, padding: 14,
     borderWidth: 1.5, borderColor: '#FCA5A5', marginBottom: 14,

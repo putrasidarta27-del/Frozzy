@@ -16,27 +16,60 @@ import { router, useLocalSearchParams } from 'expo-router';
 
 export default function VerifyOtpScreen() {
   const { email } = useLocalSearchParams();
+  const emailBersih = String(Array.isArray(email) ? email[0] : email || '').trim().toLowerCase();
   const [otp, setOtp] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [mengirimUlang, setMengirimUlang] = useState(false);
 
   async function verifikasi() {
+    if (loading || mengirimUlang) return;
+    if (!emailBersih) {
+      Alert.alert('Peringatan', 'Email tidak ditemukan. Silakan ulangi permintaan OTP.');
+      return;
+    }
     if (!/^\d{6}$/.test(otp)) {
       Alert.alert('Peringatan', 'Masukkan kode OTP 6 digit.');
       return;
     }
 
+    setLoading(true);
     try {
       const hasil = await apiFetch('/auth/verify-otp', {
         method: 'POST',
-        body: JSON.stringify({ email, otp }),
+        body: JSON.stringify({ email: emailBersih, otp }),
       });
 
       Alert.alert('Berhasil', hasil.pesan);
       router.push({
         pathname: '/reset-password',
-        params: { email, otp },
+        params: { email: emailBersih, otp },
       });
     } catch (error) {
       Alert.alert('Verifikasi Gagal', error.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function kirimUlangOtp() {
+    if (mengirimUlang || loading) return;
+    if (!emailBersih) {
+      Alert.alert('Peringatan', 'Email tidak ditemukan. Silakan kembali ke halaman sebelumnya.');
+      return;
+    }
+
+    setMengirimUlang(true);
+    try {
+      const hasil = await apiFetch('/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: emailBersih }),
+      });
+      setOtp('');
+      Alert.alert('Berhasil', hasil.pesan);
+    } catch (error) {
+      Alert.alert('Gagal', error.message);
+    } finally {
+      setMengirimUlang(false);
     }
   }
 
@@ -52,7 +85,7 @@ export default function VerifyOtpScreen() {
 
         <View style={styles.header}>
           <View style={styles.logoBox}>
-            <Text style={styles.logo}>â„</Text>
+            <Text style={styles.logo}>â „</Text>
           </View>
           <Text style={styles.brand}>Frozzy</Text>
           <Text style={styles.subtitle}>Kelola Bisnis Lebih Mudah</Text>
@@ -64,7 +97,7 @@ export default function VerifyOtpScreen() {
             Masukkan kode verifikasi 6 digit yang dikirim
             ke alamat email:
           </Text>
-          <Text style={styles.email}>{email}</Text>
+          <Text style={styles.email}>{emailBersih}</Text>
 
           <Text style={styles.label}>Kode OTP</Text>
           <TextInput
@@ -78,14 +111,21 @@ export default function VerifyOtpScreen() {
             keyboardType="number-pad"
             maxLength={6}
             textAlign="center"
+            editable={!loading && !mengirimUlang}
           />
 
-          <TouchableOpacity style={styles.button} onPress={verifikasi}>
-            <Text style={styles.buttonText}>Verifikasi â†’</Text>
+          <TouchableOpacity
+            style={[styles.button, (loading || mengirimUlang) && { opacity: 0.65 }]}
+            onPress={verifikasi}
+            disabled={loading || mengirimUlang}
+          >
+            <Text style={styles.buttonText}>{loading ? 'Memverifikasi...' : 'Verifikasi â†’'}</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity onPress={() => Alert.alert('Informasi', 'Fitur kirim ulang OTP akan diaktifkan setelah backend selesai.')}>
-            <Text style={styles.resend}>Kirim ulang kode OTP</Text>
+          <TouchableOpacity onPress={kirimUlangOtp} disabled={mengirimUlang || loading}>
+            <Text style={[styles.resend, mengirimUlang && { opacity: 0.6 }]}>
+              {mengirimUlang ? 'Mengirim ulang kode OTP...' : 'Kirim ulang kode OTP'}
+            </Text>
           </TouchableOpacity>
         </View>
 

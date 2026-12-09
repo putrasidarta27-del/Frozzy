@@ -114,8 +114,8 @@ export function TransaksiProvider({ children }) {
   };
 
   // Ambil satu transaksi lengkap dengan itemnya (untuk nota)
-  const mulaiPembayaranDigital = (metode, items, bank, namaPembeli = '') =>
-    buatMidtransDiServer(token, metode, items, bank, namaPembeli);
+  const mulaiPembayaranDigital = (metode, items, bank, namaPembeli = '', kanal = 'Toko') =>
+    buatMidtransDiServer(token, metode, items, bank, namaPembeli, kanal);
   const cekStatusPembayaran = (orderId) => cekStatusMidtrans(token, orderId);
 
   const ambilDetail = async (idTransaksi) => {

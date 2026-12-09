@@ -41,7 +41,7 @@ app.use('/laporan', laporanRoutes); // [DITAMBAHKAN - FND-003] laporan penjualan
 // Penanganan error terpusat: pesan jelas untuk pengguna, detail teknis hanya di log server.
 app.use((err, req, res, next) => {
   console.error('[API ERROR]', req.method, req.originalUrl, err?.message);
-  const status = err?.status || err?.httpCode || (err?.http_code === '406' ? 406 : 500);
+  const status = err?.status || Number(err?.httpStatusCode) || err?.httpCode || (err?.http_code === '406' ? 406 : 500);
   if (res.headersSent) return next(err);
   res.status(status).json({
     pesan: err?.status ? err.message : 'Terjadi kesalahan pada server. Silakan coba lagi.',

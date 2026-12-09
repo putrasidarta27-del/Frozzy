@@ -16,12 +16,16 @@ import { router, useLocalSearchParams } from 'expo-router';
 
 export default function ResetPasswordScreen() {
   const { email, otp } = useLocalSearchParams();
+  const emailBersih = String(Array.isArray(email) ? email[0] : email || '').trim().toLowerCase();
+  const otpBersih = String(Array.isArray(otp) ? otp[0] : otp || '').trim();
   const [password, setPassword] = useState('');
   const [konfirmasi, setKonfirmasi] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showKonfirmasi, setShowKonfirmasi] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   async function simpanPassword() {
+    if (loading) return;
     if (!password || !konfirmasi) {
       Alert.alert('Peringatan', 'Semua kolom wajib diisi.');
       return;
@@ -37,10 +41,11 @@ export default function ResetPasswordScreen() {
       return;
     }
 
+    setLoading(true);
     try {
       const hasil = await apiFetch('/auth/reset-password', {
         method: 'POST',
-        body: JSON.stringify({ email, otp, password }),
+        body: JSON.stringify({ email: emailBersih, otp: otpBersih, password }),
       });
 
       Alert.alert(
@@ -50,6 +55,8 @@ export default function ResetPasswordScreen() {
       );
     } catch (error) {
       Alert.alert('Gagal', error.message);
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -65,7 +72,7 @@ export default function ResetPasswordScreen() {
 
         <View style={styles.header}>
           <View style={styles.logoBox}>
-            <Text style={styles.logo}>â„</Text>
+            <Text style={styles.logo}>â „</Text>
           </View>
           <Text style={styles.brand}>Frozzy</Text>
           <Text style={styles.subtitle}>Kelola Bisnis Lebih Mudah</Text>
@@ -86,6 +93,7 @@ export default function ResetPasswordScreen() {
               value={password}
               onChangeText={setPassword}
               secureTextEntry={!showPassword}
+              editable={!loading}
             />
             <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
               <Text style={styles.showText}>{showPassword ? 'Sembunyikan' : 'Lihat'}</Text>
@@ -101,14 +109,19 @@ export default function ResetPasswordScreen() {
               value={konfirmasi}
               onChangeText={setKonfirmasi}
               secureTextEntry={!showKonfirmasi}
+              editable={!loading}
             />
             <TouchableOpacity onPress={() => setShowKonfirmasi(!showKonfirmasi)}>
               <Text style={styles.showText}>{showKonfirmasi ? 'Sembunyikan' : 'Lihat'}</Text>
             </TouchableOpacity>
           </View>
 
-          <TouchableOpacity style={styles.button} onPress={simpanPassword}>
-            <Text style={styles.buttonText}>Simpan Kata Sandi â†’</Text>
+          <TouchableOpacity
+            style={[styles.button, loading && { opacity: 0.65 }]}
+            onPress={simpanPassword}
+            disabled={loading}
+          >
+            <Text style={styles.buttonText}>{loading ? 'Menyimpan...' : 'Simpan Kata Sandi â†’'}</Text>
           </TouchableOpacity>
         </View>
 

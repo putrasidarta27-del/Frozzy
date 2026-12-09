@@ -8,12 +8,21 @@ export async function apiFetch(path, options = {}) {
       ...(options.headers || {}),
     },
   });
-  
-  const data = res.status === 204 ? null : await res.json();
-  
-  if (!res.ok) {
-    throw new Error(data?.pesan || 'Request gagal');
+
+  let data = null;
+  if (res.status !== 204) {
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
   }
-  
+
+  if (!res.ok) {
+    const err = new Error(data?.pesan || 'Request gagal');
+    err.status = res.status;
+    throw err;
+  }
+
   return data;
 }

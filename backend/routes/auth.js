@@ -214,11 +214,52 @@ router.put('/kata-sandi', wajibLogin, async (req, res) => {
 // RESET PASSWORD VIA EMAIL OTP
 // ==========================================
 
+const OTP_COOLDOWN_DETIK = Number(process.env.OTP_COOLDOWN_SECONDS || 60);
+const OTP_MAKS_PER_EMAIL = Number(process.env.OTP_MAX_PER_WINDOW || 5);
+const OTP_MAKS_PER_IP = Number(process.env.OTP_MAX_PER_IP || 20);
+const OTP_JENDELA_MS = 15 * 60 * 1000;
+const riwayatPermintaanOtp = new Map();
+
+function periksaBatasOtp(kunci, batas) {
+  const sekarang = Date.now();
+  const daftar = (riwayatPermintaanOtp.get(kunci) || []).filter(
+    (waktu) => sekarang - waktu < OTP_JENDELA_MS
+  );
+
+  if (daftar.length >= batas) {
+    riwayatPermintaanOtp.set(kunci, daftar);
+    return false;
+  }
+
+  daftar.push(sekarang);
+  riwayatPermintaanOtp.set(kunci, daftar);
+
+  if (riwayatPermintaanOtp.size > 500) {
+    for (const [k, v] of riwayatPermintaanOtp.entries()) {
+      const aktif = v.filter((waktu) => sekarang - waktu < OTP_JENDELA_MS);
+      if (aktif.length === 0) riwayatPermintaanOtp.delete(k);
+      else riwayatPermintaanOtp.set(k, aktif);
+    }
+  }
+
+  return true;
+}
+
 router.post('/forgot-password', async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
 
   if (!/^\S+@\S+\.\S+$/.test(email)) {
     return res.status(400).json({ pesan: 'Format email tidak valid' });
+  }
+
+  const ipKlien = String(req.ip || req.socket?.remoteAddress || 'unknown');
+  if (
+    !periksaBatasOtp(`ip:${ipKlien}`, OTP_MAKS_PER_IP) ||
+    !periksaBatasOtp(`email:${email}`, OTP_MAKS_PER_EMAIL)
+  ) {
+    return res.status(429).json({
+      pesan: 'Terlalu banyak permintaan OTP. Silakan coba lagi dalam beberapa menit.',
+    });
   }
 
   try {
@@ -229,6 +270,25 @@ router.post('/forgot-password', async (req, res) => {
 
     if (!users.length) {
       return res.status(404).json({ pesan: 'Email tidak ditemukan' });
+    }
+
+    const [terakhir] = await pool.query(
+      `SELECT id, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS umur_detik
+       FROM password_reset_otps
+       WHERE email = ? AND used_at IS NULL
+       ORDER BY id DESC LIMIT 1`,
+      [email]
+    );
+
+    if (
+      terakhir.length > 0 &&
+      terakhir[0].umur_detik !== null &&
+      terakhir[0].umur_detik < OTP_COOLDOWN_DETIK
+    ) {
+      const sisa = Math.max(1, OTP_COOLDOWN_DETIK - Number(terakhir[0].umur_detik));
+      return res.status(429).json({
+        pesan: `Tunggu ${sisa} detik sebelum meminta kode OTP baru.`,
+      });
     }
 
     const otp = String(randomInt(0, 1000000)).padStart(6, '0');
@@ -254,7 +314,9 @@ router.post('/forgot-password', async (req, res) => {
         [result.insertId]
       );
       console.error('Gagal mengirim OTP:', mailError.message);
-      return res.status(500).json({ pesan: 'Email OTP gagal dikirim. Periksa konfigurasi Gmail.' });
+      return res.status(500).json({
+        pesan: 'Email OTP gagal dikirim. Periksa konfigurasi layanan email di server.',
+      });
     }
 
     return res.json({ pesan: 'Kode OTP berhasil dikirim ke email.' });
@@ -274,7 +336,8 @@ router.post('/verify-otp', async (req, res) => {
 
   try {
     const [rows] = await pool.query(
-      `SELECT * FROM password_reset_otps
+      `SELECT id, otp_hash, attempts, (expires_at <= NOW()) AS sudah_kedaluwarsa
+       FROM password_reset_otps
        WHERE email = ? AND used_at IS NULL
        ORDER BY id DESC LIMIT 1`,
       [email]
@@ -286,7 +349,7 @@ router.post('/verify-otp', async (req, res) => {
 
     const data = rows[0];
 
-    if (data.attempts >= 5 || new Date(data.expires_at) <= new Date()) {
+    if (data.attempts >= 5 || Boolean(data.sudah_kedaluwarsa)) {
       return res.status(400).json({ pesan: 'OTP sudah kedaluwarsa atau batas percobaan habis.' });
     }
 
@@ -320,50 +383,67 @@ router.post('/reset-password', async (req, res) => {
     return res.status(400).json({ pesan: 'Password minimal 8 karakter.' });
   }
 
+  const conn = await pool.getConnection();
   try {
-    const [rows] = await pool.query(
-      `SELECT * FROM password_reset_otps
+    await conn.beginTransaction();
+
+    const [rows] = await conn.query(
+      `SELECT id, otp_hash, attempts, (expires_at <= NOW()) AS sudah_kedaluwarsa
+       FROM password_reset_otps
        WHERE email = ? AND used_at IS NULL
-       ORDER BY id DESC LIMIT 1`,
+       ORDER BY id DESC LIMIT 1
+       FOR UPDATE`,
       [email]
     );
 
     if (!rows.length) {
+      await conn.rollback();
       return res.status(400).json({ pesan: 'OTP tidak valid atau sudah digunakan.' });
     }
 
     const data = rows[0];
 
-    if (data.attempts >= 5 || new Date(data.expires_at) <= new Date()) {
+    if (data.attempts >= 5 || Boolean(data.sudah_kedaluwarsa)) {
+      await conn.rollback();
       return res.status(400).json({ pesan: 'OTP kedaluwarsa atau batas percobaan habis.' });
     }
 
     const cocok = await bcrypt.compare(otp, data.otp_hash);
 
     if (!cocok) {
-      await pool.query(
+      await conn.query(
         'UPDATE password_reset_otps SET attempts = attempts + 1 WHERE id = ?',
         [data.id]
       );
+      await conn.commit();
       return res.status(400).json({ pesan: 'Kode OTP salah.' });
     }
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    await pool.query(
+    await conn.query(
       'UPDATE users SET password_hash = ? WHERE email = ?',
       [passwordHash, email]
     );
 
-    await pool.query(
-      'UPDATE password_reset_otps SET used_at = NOW() WHERE id = ?',
+    const [tandaiTerpakai] = await conn.query(
+      'UPDATE password_reset_otps SET used_at = NOW() WHERE id = ? AND used_at IS NULL',
       [data.id]
     );
 
+    if (tandaiTerpakai.affectedRows !== 1) {
+      await conn.rollback();
+      return res.status(400).json({ pesan: 'OTP sudah digunakan.' });
+    }
+
+    await conn.commit();
     return res.json({ pesan: 'Password berhasil diperbarui.' });
   } catch (e) {
+    await conn.rollback();
     console.error('Reset password:', e.message);
     return res.status(500).json({ pesan: 'Gagal memperbarui password.' });
+  } finally {
+    conn.release();
   }
 });
 
