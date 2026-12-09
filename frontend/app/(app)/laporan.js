@@ -4,12 +4,12 @@
 // produk terlaris, dan ringkasan per hari untuk laporan mingguan.
 import { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, TextInput, Alert,
 } from 'react-native';
 import { router } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
-import { ambilLaporanHarian, ambilLaporanMingguan } from '../../services/laporanService';
+import { ambilLaporanHarian, ambilLaporanMingguan, ambilLaporanRentang } from '../../services/laporanService';
 
 const rupiah = (n) => `Rp${Number(n || 0).toLocaleString('id-ID')}`;
 
@@ -25,9 +25,26 @@ function labelHariSingkat(iso) {
   return hari[new Date(y, m - 1, d).getDay()];
 }
 
+function tanggalWibIso(selisihHari = 0) {
+  const d = new Date(Date.now() + 7 * 60 * 60 * 1000 - selisihHari * 24 * 60 * 60 * 1000);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
+}
+function tanggalValid(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || '').trim())) return false;
+  const d = new Date(`${s.trim()}T00:00:00`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s.trim();
+}
+
 export default function LaporanScreen() {
   const { token, user } = useAuth();
-  const [tab, setTab] = useState('harian'); // harian | mingguan
+  const [tab, setTab] = useState('harian'); // harian | mingguan | rentang
+  const [dari, setDari] = useState(() => tanggalWibIso(6));
+  const [sampai, setSampai] = useState(() => tanggalWibIso(0));
+  const [rentangAktif, setRentangAktif] = useState(() => ({
+    dari: tanggalWibIso(6),
+    sampai: tanggalWibIso(0),
+  }));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [memuatUlang, setMemuatUlang] = useState(false);
@@ -37,9 +54,14 @@ export default function LaporanScreen() {
   const muat = useCallback(async () => {
     if (!token) return;
     try {
-      const hasil = tab === 'harian'
-        ? await ambilLaporanHarian(token)
-        : await ambilLaporanMingguan(token);
+      let hasil;
+      if (tab === 'harian') {
+        hasil = await ambilLaporanHarian(token);
+      } else if (tab === 'mingguan') {
+        hasil = await ambilLaporanMingguan(token);
+      } else {
+        hasil = await ambilLaporanRentang(token, rentangAktif.dari, rentangAktif.sampai);
+      }
       setData(hasil);
     } catch (e) {
       console.log('Gagal memuat laporan:', e.message);
@@ -47,7 +69,22 @@ export default function LaporanScreen() {
       setLoading(false);
       setMemuatUlang(false);
     }
-  }, [token, tab]);
+  }, [token, tab, rentangAktif]);
+
+  const terapkanRentang = () => {
+    const d1 = dari.trim();
+    const d2 = sampai.trim();
+    if (!tanggalValid(d1) || !tanggalValid(d2)) {
+      Alert.alert('Format Tanggal Salah', 'Gunakan format YYYY-MM-DD (contoh: 2026-12-09).');
+      return;
+    }
+    if (d1 > d2) {
+      Alert.alert('Rentang Tidak Valid', 'Tanggal mulai tidak boleh lebih besar dari tanggal akhir.');
+      return;
+    }
+    setLoading(true);
+    setRentangAktif({ dari: d1, sampai: d2 });
+  };
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -83,7 +120,9 @@ export default function LaporanScreen() {
           <Text style={styles.headerSub}>
             {tab === 'harian'
               ? (data ? labelTanggal(data.tanggal) : 'Hari ini')
-              : (data ? `${labelTanggal(data.dari)} – ${labelTanggal(data.sampai)}` : '7 hari terakhir')}
+              : tab === 'mingguan'
+              ? (data ? `${labelTanggal(data.dari)} – ${labelTanggal(data.sampai)}` : '7 hari terakhir')
+              : (data ? `${labelTanggal(data.dari)} – ${labelTanggal(data.sampai)}` : 'Rentang khusus')}
           </Text>
         </View>
       </View>
@@ -96,7 +135,42 @@ export default function LaporanScreen() {
         <TouchableOpacity style={[styles.tab, tab === 'mingguan' && styles.tabActive]} onPress={() => { setLoading(true); setTab('mingguan'); }}>
           <Text style={[styles.tabText, tab === 'mingguan' && styles.tabTextActive]}>Mingguan</Text>
         </TouchableOpacity>
+        <TouchableOpacity style={[styles.tab, tab === 'rentang' && styles.tabActive]} onPress={() => { setLoading(true); setTab('rentang'); }}>
+          <Text style={[styles.tabText, tab === 'rentang' && styles.tabTextActive]}>Rentang</Text>
+        </TouchableOpacity>
       </View>
+
+      {tab === 'rentang' && (
+        <View style={styles.rangeBar}>
+          <View style={styles.rangeInputs}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rangeLabel}>Tanggal Mulai</Text>
+              <TextInput
+                style={styles.rangeInput}
+                value={dari}
+                onChangeText={setDari}
+                placeholder="YYYY-MM-DD"
+                placeholderTextColor="#94A3B8"
+                maxLength={10}
+              />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rangeLabel}>Tanggal Akhir</Text>
+              <TextInput
+                style={styles.rangeInput}
+                value={sampai}
+                onChangeText={setSampai}
+                placeholder="YYYY-MM-DD"
+                placeholderTextColor="#94A3B8"
+                maxLength={10}
+              />
+            </View>
+          </View>
+          <TouchableOpacity style={styles.rangeBtn} onPress={terapkanRentang} activeOpacity={0.85}>
+            <Text style={styles.rangeBtnText}>Terapkan</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {loading || !data ? (
         <View style={styles.center}><ActivityIndicator size="large" color="#0052CC" /></View>
@@ -270,4 +344,19 @@ const styles = StyleSheet.create({
   deniedText: { fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 6, marginBottom: 20 },
   deniedBtn: { backgroundColor: '#0052CC', borderRadius: 12, paddingVertical: 12, paddingHorizontal: 28 },
   deniedBtnText: { color: '#FFFFFF', fontWeight: '700', fontSize: 14 },
+  rangeBar: {
+    backgroundColor: '#FFFFFF', paddingHorizontal: 16, paddingBottom: 12,
+    borderBottomWidth: 1, borderBottomColor: '#F1F5F9', gap: 10,
+  },
+  rangeInputs: { flexDirection: 'row', gap: 10 },
+  rangeLabel: { fontSize: 11, fontWeight: '600', color: '#64748B', marginBottom: 4 },
+  rangeInput: {
+    height: 40, borderRadius: 10, borderWidth: 1, borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC', paddingHorizontal: 10, fontSize: 13, color: '#0F172A',
+  },
+  rangeBtn: {
+    height: 40, borderRadius: 10, backgroundColor: '#0052CC',
+    justifyContent: 'center', alignItems: 'center',
+  },
+  rangeBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
 });

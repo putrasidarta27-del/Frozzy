@@ -105,23 +105,29 @@ export function TransaksiProvider({ children }) {
 
   // Simpan penjualan. items: [{ id_produk, jumlah }]. Mengembalikan transaksi lengkap.
   // [DIUBAH - FND-002] kanal: 'Toko' (default) atau 'Online'
-  const buatTransaksi = async (metode, items, kanal = 'Toko', namaPembeli = '') => {
+  const buatTransaksi = useCallback(async (metode, items, kanal = 'Toko', namaPembeli = '') => {
     const row = await buatTransaksiDiServer(token, metode, items, kanal, namaPembeli);
     const trx = dariServer(row);
     setTransaksiList((prev) => [trx, ...prev]);
     refreshProduk(); // stok di katalog ikut diperbarui
     return trx;
-  };
+  }, [token, refreshProduk]);
 
   // Ambil satu transaksi lengkap dengan itemnya (untuk nota)
-  const mulaiPembayaranDigital = (metode, items, bank, namaPembeli = '', kanal = 'Toko') =>
-    buatMidtransDiServer(token, metode, items, bank, namaPembeli, kanal);
-  const cekStatusPembayaran = (orderId) => cekStatusMidtrans(token, orderId);
+  const mulaiPembayaranDigital = useCallback(
+    (metode, items, bank, namaPembeli = '', kanal = 'Toko') =>
+      buatMidtransDiServer(token, metode, items, bank, namaPembeli, kanal),
+    [token]
+  );
+  const cekStatusPembayaran = useCallback(
+    (orderId) => cekStatusMidtrans(token, orderId),
+    [token]
+  );
 
-  const ambilDetail = async (idTransaksi) => {
+  const ambilDetail = useCallback(async (idTransaksi) => {
     const row = await ambilDetailTransaksi(token, idTransaksi);
     return dariServer(row);
-  };
+  }, [token]);
 
   return (
     <TransaksiContext.Provider

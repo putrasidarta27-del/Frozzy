@@ -19,7 +19,6 @@ export default function SignUpScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [konfirmasi, setKonfirmasi] = useState('');
-  const [role, setRole] = useState('Pegawai'); // [DITAMBAHKAN] Default role Pegawai
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
@@ -42,14 +41,13 @@ export default function SignUpScreen() {
     try {
       setLoading(true);
 
-      // [DITAMBAHKAN] Mengirim data role ('Pemilik' atau 'Pegawai') ke backend
+      // Registrasi umum selalu membuat akun dengan role Pegawai di backend
       await apiFetch('/auth/register', {
         method: 'POST',
         body: JSON.stringify({
           nama: nama.trim(),
           email: email.trim().toLowerCase(),
           password,
-          role,
         }),
       });
 
@@ -120,46 +118,6 @@ export default function SignUpScreen() {
               value={email}
               onChangeText={setEmail}
             />
-          </View>
-
-          {/* [DITAMBAHKAN] Pilihan Role Akun (Pemilik / Pegawai) */}
-          <Text style={styles.label}>Pilih Peran (Role)</Text>
-          <View style={styles.roleContainer}>
-            <TouchableOpacity
-              style={[
-                styles.roleButton,
-                role === 'Pemilik' && styles.roleButtonActive,
-              ]}
-              onPress={() => setRole('Pemilik')}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  styles.roleText,
-                  role === 'Pemilik' && styles.roleTextActive,
-                ]}
-              >
-                Pemilik
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.roleButton,
-                role === 'Pegawai' && styles.roleButtonActive,
-              ]}
-              onPress={() => setRole('Pegawai')}
-              activeOpacity={0.8}
-            >
-              <Text
-                style={[
-                  styles.roleText,
-                  role === 'Pegawai' && styles.roleTextActive,
-                ]}
-              >
-                Pegawai
-              </Text>
-            </TouchableOpacity>
           </View>
 
           <Text style={styles.label}>Kata Sandi</Text>

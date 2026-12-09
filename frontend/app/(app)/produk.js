@@ -243,7 +243,7 @@ export default function ProdukScreen() {
                   {/* [DIUBAH] Biru bila stok aman, kuning hanya bila menipis (sesuai Figma) */}
                   <View style={[styles.stockBox, stokMenipis && styles.stockBoxLow]}>
                     <Text style={[styles.stockLabel, stokMenipis && styles.stockTextLow]}>Stok: </Text>
-                    <Text style={[styles.stockValue, stokMenipis && styles.stockTextLow]}>{item.stok} pcs</Text>
+                    <Text style={[styles.stockValue, stokMenipis && styles.stockTextLow]}>{item.stok}</Text>
                   </View>
                 </View>
               </View>

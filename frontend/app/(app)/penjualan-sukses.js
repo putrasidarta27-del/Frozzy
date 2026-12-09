@@ -166,7 +166,7 @@ export default function PenjualanSuksesScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.stokNama}>{s.nama}</Text>
                   <Text style={styles.stokAngka}>
-                    {s.sebelum} {'â†’'} <Text style={styles.stokBaru}>{s.sesudah} pcs</Text>
+                    {s.sebelum} {'→'} <Text style={styles.stokBaru}>{s.sesudah} pcs</Text>
                   </Text>
                 </View>
                 <View style={styles.minusBadge}>

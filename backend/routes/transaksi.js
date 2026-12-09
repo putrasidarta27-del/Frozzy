@@ -33,7 +33,7 @@ const SELECT_HEADER = `
          (SELECT COALESCE(SUM(d.jumlah_transaksi), 0)
             FROM detail_transaksi d WHERE d.id_transaksi = t.id_transaksi) AS jumlah_item
   FROM transaksi t
-  JOIN users u ON u.id = t.id_user
+  LEFT JOIN users u ON u.id = t.id_user
 `;
 
 function formatHeader(row) {
@@ -188,22 +188,31 @@ router.post('/', async (req, res) => {
   }
 });
 
-// GET /transaksi : daftar transaksi (Pemilik melihat semua, selain itu hanya miliknya)
+// GET /transaksi : daftar seluruh transaksi toko (sama untuk Pemilik dan Pegawai)
 router.get('/', async (req, res) => {
-  const semua = req.user.role === 'Pemilik';
-  const [rows] = semua
-    ? await pool.query(`${SELECT_HEADER} ORDER BY t.id_transaksi DESC`)
-    : await pool.query(`${SELECT_HEADER} WHERE t.id_user = ? ORDER BY t.id_transaksi DESC`, [Number(req.user.sub)]);
+  res.set('Cache-Control', 'no-store');
+  const [rows] = await pool.query(`${SELECT_HEADER} ORDER BY t.tgl_transaksi DESC, t.id_transaksi DESC`);
   res.json(rows.map(formatHeader));
 });
 
 // GET /transaksi/:id : satu transaksi lengkap dengan itemnya (untuk nota)
 router.get('/:id', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const id = keAngka(req.params.id);
   const detail = id ? await ambilDetail(id) : null;
-  const boleh = detail && (req.user.role === 'Pemilik' || detail.id_user === Number(req.user.sub));
-  if (!boleh) return res.status(404).json({ pesan: 'Transaksi tidak ditemukan' });
+  if (!detail) return res.status(404).json({ pesan: 'Transaksi tidak ditemukan' });
   res.json(detail);
+});
+
+// Transaksi yang sudah tersimpan / lunas tidak boleh diubah atau dihapus
+router.put('/:id', (req, res) => {
+  res.status(409).json({ pesan: 'Transaksi yang sudah tersimpan tidak dapat diubah' });
+});
+router.patch('/:id', (req, res) => {
+  res.status(409).json({ pesan: 'Transaksi yang sudah tersimpan tidak dapat diubah' });
+});
+router.delete('/:id', (req, res) => {
+  res.status(409).json({ pesan: 'Transaksi yang sudah tersimpan tidak dapat dihapus' });
 });
 
 export default router;

@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal } from 'react-native';
-import { router } from 'expo-router';
+import { useState, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, RefreshControl } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import BottomNav from '../../components/BottomNav';
 // [DIUBAH] Data contoh tidak dipakai lagi, diganti data dari server
 // import { daftarTransaksi, formatRupiah, hitungTotal, hitungItem } from '../../data/transaksiData';
+import { useAuth } from '../../context/AuthContext';
 import { useTransaksi } from '../../context/TransaksiContext'; // [DIUBAH] data dari server
 
 const filterTabs = [
@@ -39,7 +40,14 @@ export default function TransaksiScreen() {
   const adaFilterAktif = filterStatus !== 'Semua Status' || filterKanal !== 'Semua Kanal' || filterMetode !== 'Semua Metode';
 
   // [DIUBAH] Data dari server; chip periode sekarang benar-benar menyaring
-  const { transaksiList } = useTransaksi();
+  const { token } = useAuth();
+  const { transaksiList, loading, refresh } = useTransaksi();
+
+  useFocusEffect(
+    useCallback(() => {
+      if (token) refresh();
+    }, [token, refresh])
+  );
   const hariIni = kunciWib(0);
   const batasMinggu = kunciWib(6);
   const filteredTransaksi = transaksiList.filter((trx) => {
@@ -81,7 +89,11 @@ export default function TransaksiScreen() {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={refresh} />}
+      >
         {/* Kolom Pencarian & Tombol Filter */}
         <View style={styles.searchRow}>
           <View style={styles.searchBar}>

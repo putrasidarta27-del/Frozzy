@@ -4,10 +4,12 @@ import { BASE_URL } from './produkService';
 // Request JSON biasa (tanpa foto), jadi cukup memakai fetch
 async function kirimJson(path, token, options = {}) {
   const res = await fetch(`${BASE_URL}${path}`, {
+    cache: 'no-store',
     ...options,
     headers: {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
+      'Cache-Control': 'no-cache',
       ...(options.headers || {}),
     },
   });

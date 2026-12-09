@@ -97,11 +97,11 @@ export default function DetailTransaksiScreen() {
     }
   };
 
-  // Pola batang barcode dibuat dari nomor transaksi (hanya tampilan)
-  const bars = trx.id.split('').map((c, i) => ({
-    w: (c.charCodeAt(0) + i) % 3 + 1,
-    gap: (c.charCodeAt(0) + i * 2) % 2 + 2,
-  }));
+  const statusTransaksi = trx.status || 'Lunas';
+  const isLunas = statusTransaksi === 'Lunas' || statusTransaksi === 'Berhasil';
+  const isPending = statusTransaksi === 'Pending';
+  const statusBg = isLunas ? '#DCFCE7' : isPending ? '#FEF3C7' : '#FEE2E2';
+  const statusColor = isLunas ? '#15803D' : isPending ? '#B45309' : '#B91C1C';
 
   return (
     <View style={styles.container}>
@@ -136,9 +136,9 @@ export default function DetailTransaksiScreen() {
               <Text style={styles.storeName}>Frozzy Cold Storage & Frozen Mart</Text>
               <Text style={styles.branch}>Cabang Utama #01</Text>
             </View>
-            <View style={styles.successBadge}>
-              <View style={styles.greenDot} />
-              <Text style={styles.successText}>Berhasil</Text>
+            <View style={[styles.successBadge, { backgroundColor: statusBg }]}>
+              <View style={[styles.greenDot, { backgroundColor: statusColor }]} />
+              <Text style={[styles.successText, { color: statusColor }]}>{statusTransaksi}</Text>
             </View>
           </View>
 
@@ -172,10 +172,20 @@ export default function DetailTransaksiScreen() {
         {/* Info Stok */}
         <View style={styles.stockInfo}>
           <View style={styles.stockIconBox}>
-            <MaterialCommunityIcons name="archive-outline" size={20} color="#0052CC" />
+            <MaterialCommunityIcons name="archive-outline" size={20} color={isLunas ? '#0052CC' : statusColor} />
           </View>
-          <Text style={styles.stockInfoText}>Stok telah dikurangi otomatis dari sistem inventaris.</Text>
-          <MaterialCommunityIcons name="check-circle-outline" size={20} color="#15803D" />
+          <Text style={styles.stockInfoText}>
+            {isLunas
+              ? 'Stok telah dikurangi otomatis dari sistem inventaris.'
+              : isPending
+              ? 'Menunggu pembayaran. Stok belum dikurangi sampai pembayaran lunas.'
+              : 'Transaksi tidak berhasil. Stok tidak dikurangi.'}
+          </Text>
+          <MaterialCommunityIcons
+            name={isLunas ? 'check-circle-outline' : isPending ? 'clock-outline' : 'close-circle-outline'}
+            size={20}
+            color={statusColor}
+          />
         </View>
 
         {/* Rincian Produk */}
@@ -259,19 +269,6 @@ export default function DetailTransaksiScreen() {
             <MaterialCommunityIcons name="whatsapp" size={20} color="#FFFFFF" />
             <Text style={styles.waActionText}>Kirim Struk via WhatsApp</Text>
           </TouchableOpacity>
-        </View>
-
-        {/* Barcode */}
-        <View style={styles.card}>
-          <Text style={styles.barcodeHint}>Pindai Barcode / Serahkan ke Logistik</Text>
-          <View style={styles.barcodeBox}>
-            <View style={styles.barsRow}>
-              {bars.map((b, i) => (
-                <View key={i} style={{ width: b.w, height: 50, backgroundColor: '#0F172A', marginRight: b.gap }} />
-              ))}
-            </View>
-          </View>
-          <Text style={styles.barcodeText}>{trx.id}</Text>
         </View>
       </ScrollView>
 
@@ -371,10 +368,6 @@ const styles = StyleSheet.create({
   payRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   grandLabel: { fontSize: 15, fontWeight: '700', color: '#0F172A' },
   grandValue: { fontSize: 19, fontWeight: '700', color: '#0052CC' },
-  barcodeHint: { fontSize: 12, color: '#64748B', textAlign: 'center', marginBottom: 10 },
-  barcodeBox: { backgroundColor: '#EEF2F7', borderRadius: 10, paddingVertical: 12, alignItems: 'center', overflow: 'hidden' },
-  barsRow: { flexDirection: 'row', alignItems: 'flex-end' },
-  barcodeText: { fontSize: 12, fontWeight: '700', color: '#0F172A', textAlign: 'center', letterSpacing: 1.5, marginTop: 8 },
   footer: {
     position: 'absolute', bottom: 0, left: 0, right: 0, flexDirection: 'row', gap: 12,
     backgroundColor: '#FFFFFF', paddingHorizontal: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#E2E8F0',

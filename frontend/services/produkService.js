@@ -54,6 +54,10 @@ export function ambilSemuaProduk(token) {
   return kirim('/produk', token);
 }
 
+export function ambilSemuaKategori(token) {
+  return kirim('/produk/kategori', token);
+}
+
 export function tambahProdukKeServer(token, data, fotoUri) {
   return kirim('/produk', token, { method: 'POST', body: buatFormData(data, fotoUri) });
 }

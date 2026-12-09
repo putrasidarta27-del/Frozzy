@@ -1,16 +1,17 @@
 /* global setInterval, clearInterval */
-import { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Image, Alert } from 'react-native';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Image, Alert, BackHandler, Modal } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import QRCode from 'react-native-qrcode-svg';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useProducts } from '../../context/ProductContext';
 import { useTransaksi, METODE_PEMBAYARAN } from '../../context/TransaksiContext';
+import { QRIS_RESMI_ASSET, unduhQrisResmi } from '../../utils/qris';
 
 const rupiah = (n) => `Rp${Number(n).toLocaleString('id-ID')}`;
 const angka = (teks) => parseInt(String(teks).replace(/\D/g, ''), 10) || 0;
+const QRIS_RESMI = QRIS_RESMI_ASSET;
 
 function formatWaktuMidtrans(nilai) {
   if (!nilai) return '-';
@@ -24,7 +25,7 @@ function formatWaktuMidtrans(nilai) {
 export default function PembayaranScreen() {
   const params = useLocalSearchParams();
   const { produkList, refresh: refreshProduk } = useProducts(); // [DIUBAH] tambah refresh
-  const { buatTransaksi, mulaiPembayaranDigital, cekStatusPembayaran, refresh: refreshTransaksi } = useTransaksi();
+  const { buatTransaksi, mulaiPembayaranDigital, cekStatusPembayaran, ambilDetail, refresh: refreshTransaksi } = useTransaksi();
   const insets = useSafeAreaInsets();
 
   const [metode, setMetode] = useState(METODE_PEMBAYARAN[0].key);
@@ -34,6 +35,8 @@ export default function PembayaranScreen() {
   // [DITAMBAHKAN - FND-002] kanal penjualan: toko/offline atau online (manual)
   const [kanal, setKanal] = useState(params.kanal === 'Online' ? 'Online' : 'Toko');
   const [namaPembeli, setNamaPembeli] = useState('');
+  const [zoomQris, setZoomQris] = useState(false);
+  const [mengunduhQris, setMengunduhQris] = useState(false);
 
   // Keranjang dikirim dari layar sebelumnya: [{ id_produk, jumlah }]
   let keranjang = [];
@@ -60,59 +63,113 @@ export default function PembayaranScreen() {
   const adaKurang = !memproses && kurang.length > 0;
 
   const [statusAkhir, setStatusAkhir] = useState(null);
+  const [stokBerubah, setStokBerubah] = useState(null);
   const sedangPollingRef = useRef(false);
+  const sudahRedirectRef = useRef(false);
+  const mountedRef = useRef(true);
+  const stokBerubahRef = useRef(null);
 
-  // Polling otomatis setiap 5 detik selama pembayaran digital masih Pending
+  useEffect(() => {
+    stokBerubahRef.current = stokBerubah;
+  }, [stokBerubah]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const handleBack = useCallback(() => {
+    if (memproses || statusAkhir === 'Lunas') return true;
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace(payment ? '/(app)/transaksi' : '/(app)/penjualan');
+    }
+    return true;
+  }, [memproses, statusAkhir, payment]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', handleBack);
+    return () => sub.remove();
+  }, [handleBack]);
+
+  // Polling otomatis setiap 3 detik selama pembayaran digital masih Pending.
+  // Saat backend mengonfirmasi status Lunas, langsung ambil detail transaksi dan pindah ke layar sukses.
+  // Catatan: statusAkhir sengaja TIDAK dimasukkan ke dependency array agar setStatusAkhir('Lunas')
+  // tidak memicu cleanup yang membatalkan proses redirect async.
   useEffect(() => {
     const orderId = payment?.order_id;
-    if (!orderId || (statusAkhir && statusAkhir !== 'Pending')) return undefined;
+    const idTransaksi = payment?.id_transaksi;
+    if (!orderId || !idTransaksi || sudahRedirectRef.current) return undefined;
 
     let aktif = true;
     const intervalId = setInterval(async () => {
-      if (!aktif || sedangPollingRef.current) return;
+      if (!aktif || sedangPollingRef.current || sudahRedirectRef.current) return;
       sedangPollingRef.current = true;
       try {
         const s = await cekStatusPembayaran(orderId);
-        if (!aktif) return;
+        if (!mountedRef.current) return;
         const hasil = s?.status_pembayaran || 'Pending';
-        setStatusAkhir(hasil);
-        if (hasil === 'Lunas') {
-          refreshProduk();
-          refreshTransaksi();
+
+        if (hasil === 'Lunas' && !sudahRedirectRef.current) {
+          sudahRedirectRef.current = true;
+          clearInterval(intervalId);
+          setStatusAkhir('Lunas');
+          const stokFinal = s?.stokBerubah || stokBerubahRef.current || [];
+          if (s?.stokBerubah) setStokBerubah(s.stokBerubah);
+
+          const [detail] = await Promise.all([
+            ambilDetail(idTransaksi),
+            refreshProduk(),
+            refreshTransaksi(),
+          ]);
+          if (!mountedRef.current) return;
+          if (router.canDismiss()) router.dismissAll();
+          router.replace({
+            pathname: '/(app)/penjualan-sukses',
+            params: {
+              id: detail.id,
+              stok: JSON.stringify(stokFinal),
+            },
+          });
+          return;
+        }
+
+        if (aktif) {
+          setStatusAkhir(hasil);
+          if (hasil === 'Expired' || hasil === 'Batal' || hasil === 'Gagal') {
+            clearInterval(intervalId);
+          }
         }
       } catch {
         // Polling latar belakang: abaikan gangguan jaringan sementara agar UI tetap stabil
       } finally {
         sedangPollingRef.current = false;
       }
-    }, 5000);
+    }, 3000);
 
     return () => {
       aktif = false;
       clearInterval(intervalId);
     };
-  }, [payment?.order_id, statusAkhir, cekStatusPembayaran, refreshProduk, refreshTransaksi]);
+  }, [payment?.order_id, payment?.id_transaksi, cekStatusPembayaran, ambilDetail, refreshProduk, refreshTransaksi]);
 
-  const periksaStatus = async () => {
-    if (!payment || memproses) return;
-    setMemproses(true);
+  const handleUnduhQris = async () => {
+    if (mengunduhQris) return;
+    setMengunduhQris(true);
     try {
-      const s = await cekStatusPembayaran(payment.order_id);
-      const hasil = s.status_pembayaran || 'Pending';
-      setStatusAkhir(hasil);
-      if (hasil === 'Lunas') {
-        refreshProduk();
-        refreshTransaksi();
-        Alert.alert('Pembayaran berhasil', 'Transaksi sudah Lunas.');
-      } else if (hasil === 'Expired' || hasil === 'Batal' || hasil === 'Gagal') {
-        Alert.alert('Pembayaran tidak berhasil', `Status: ${hasil}. Silakan buat pembayaran baru.`);
-      } else {
-        Alert.alert('Menunggu pembayaran', 'Status masih Pending. Selesaikan pembayaran lalu periksa lagi.');
+      const hasil = await unduhQrisResmi();
+      if (hasil.ok) {
+        Alert.alert('QRIS Diunduh', hasil.pesan || 'QRIS-Frozzy.png berhasil disimpan.');
+      } else if (!hasil.dibatalkan) {
+        Alert.alert('Gagal Mengunduh QRIS', hasil.pesan || 'Terjadi kesalahan saat menyimpan gambar QRIS.');
       }
     } catch (e) {
-      Alert.alert('Gagal memeriksa status', e.message);
+      Alert.alert('Gagal Mengunduh QRIS', e?.message || 'Tidak dapat mengunduh gambar QRIS.');
     } finally {
-      setMemproses(false);
+      setMengunduhQris(false);
     }
   };
 
@@ -130,10 +187,23 @@ export default function PembayaranScreen() {
     setMemproses(true);
     try {
       const items = keranjang.map((k) => ({ id_produk: k.id_produk, jumlah: k.jumlah }));
-      if (['QRIS', 'Transfer'].includes(metode)) {
+      if (metode === 'Transfer') {
         const result = await mulaiPembayaranDigital(metode, items, bank, namaPembeli, kanal);
         setPayment(result);
         setStatusAkhir(result?.status_pembayaran || 'Pending');
+        // [DITAMBAHKAN] Simpan stokBerubah dari response
+        if (result.stokBerubah) {
+          setStokBerubah(result.stokBerubah);
+        } else {
+          // Fallback: hitung stokBerubah dari data produk lokal
+          const stokFallback = baris.map((b) => ({
+            nama: b.nama,
+            jumlah: b.jumlah,
+            sebelum: b.stokSaatIni,
+            sesudah: b.stokSaatIni - b.jumlah,
+          }));
+          setStokBerubah(stokFallback);
+        }
         refreshProduk();
         setMemproses(false);
         return;
@@ -155,7 +225,12 @@ export default function PembayaranScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn} disabled={memproses}>
+        <TouchableOpacity
+          onPress={handleBack}
+          style={styles.iconBtn}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          disabled={memproses || statusAkhir === 'Lunas'}
+        >
           <MaterialCommunityIcons name="arrow-left" size={22} color="#0052CC" />
         </TouchableOpacity>
         <View>
@@ -252,6 +327,38 @@ export default function PembayaranScreen() {
             <Text style={styles.sectionTitle}>Metode Pembayaran</Text>
           </View>
 
+          {metode === 'QRIS' && !payment && (
+            <View style={styles.paymentBox}>
+              <Text style={styles.sectionTitle}>Scan QRIS Resmi Frozzy</Text>
+              <Text style={styles.sumLabel}>Total Pembayaran</Text>
+              <Text style={styles.grandValue}>{rupiah(totalHarga)}</Text>
+              <TouchableOpacity
+                style={styles.qrImageWrap}
+                onPress={() => setZoomQris(true)}
+                activeOpacity={0.9}
+              >
+                <Image source={QRIS_RESMI} style={styles.qrImage} resizeMode="contain" />
+                <View style={styles.zoomHintRow}>
+                  <MaterialCommunityIcons name="magnify-plus-outline" size={15} color="#0052CC" />
+                  <Text style={styles.zoomHintText}>Ketuk gambar untuk memperbesar QRIS</Text>
+                </View>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.unduhQrisBtn, mengunduhQris && { opacity: 0.6 }]}
+                onPress={handleUnduhQris}
+                disabled={mengunduhQris}
+                activeOpacity={0.85}
+              >
+                <MaterialCommunityIcons name="download" size={18} color="#FFFFFF" />
+                <Text style={styles.unduhQrisText}>
+                  {mengunduhQris ? 'Mengunduh...' : 'Unduh QRIS'}
+                </Text>
+              </TouchableOpacity>
+              <Text style={styles.instruksi}>
+                Minta pelanggan memindai QRIS di atas menggunakan aplikasi pembayaran yang mendukung QRIS, lalu pastikan pembayaran telah diterima sebelum menekan tombol konfirmasi.
+              </Text>
+            </View>
+          )}
           {metode === 'Transfer' && !payment && <View style={styles.bankPicker}>
             <Text style={styles.sumLabel}>Bank Virtual Account</Text>
             {['bca', 'bni', 'bri', 'mandiri', 'permata'].map((b) => <TouchableOpacity key={b} style={[styles.bankBtn, bank === b && styles.metodeRowAktif]} onPress={() => setBank(b)}><Text>{b.toUpperCase()}</Text></TouchableOpacity>)}
@@ -259,7 +366,7 @@ export default function PembayaranScreen() {
           {payment && <View style={styles.paymentBox}>
             <Text style={styles.sectionTitle}>
               {metode === 'QRIS'
-                ? 'Scan QRIS'
+                ? 'Scan QRIS Resmi Frozzy'
                 : String(payment.bank || bank).toLowerCase() === 'mandiri'
                   ? 'Mandiri Bill Payment'
                   : `Virtual Account ${String(payment.bank || bank).toUpperCase()}`}
@@ -267,19 +374,23 @@ export default function PembayaranScreen() {
             <Text style={styles.sumLabel}>Total Pembayaran</Text>
             <Text style={styles.grandValue}>{rupiah(payment.total)}</Text>
             <Text style={styles.sumLabel}>ID Transaksi {payment.order_id}</Text>
-            {metode === 'QRIS' && payment.qr_string && <QRCode value={payment.qr_string} size={190} />}
-            {metode === 'QRIS' && !payment.qr_string && payment.qr_url && (
-              <Image source={{ uri: payment.qr_url }} style={styles.qrImage} resizeMode="contain" />
-            )}
-            {metode === 'QRIS' && !payment.qr_string && !payment.qr_url && (
-              <Text style={styles.instruksiError}>
-                QR Code belum tersedia pada respons Midtrans. Silakan tekan Periksa Status atau buat pembayaran baru.
-              </Text>
-            )}
-            {metode === 'QRIS' && (payment.qr_string || payment.qr_url) && (
-              <Text style={styles.instruksi}>
-                Minta pelanggan memindai QR Code ini dengan aplikasi pembayaran yang mendukung QRIS.
-              </Text>
+            {metode === 'QRIS' && (
+              <>
+                <TouchableOpacity
+                  style={styles.qrImageWrap}
+                  onPress={() => setZoomQris(true)}
+                  activeOpacity={0.9}
+                >
+                  <Image source={QRIS_RESMI} style={styles.qrImage} resizeMode="contain" />
+                  <View style={styles.zoomHintRow}>
+                    <MaterialCommunityIcons name="magnify-plus-outline" size={15} color="#0052CC" />
+                    <Text style={styles.zoomHintText}>Ketuk gambar untuk memperbesar QRIS</Text>
+                  </View>
+                </TouchableOpacity>
+                <Text style={styles.instruksi}>
+                  Minta pelanggan memindai QRIS ini dengan aplikasi pembayaran yang mendukung QRIS.
+                </Text>
+              </>
             )}
             {metode === 'Transfer' && payment.biller_code && (
               <Text style={styles.sumValue}>Kode Perusahaan (Biller): {payment.biller_code}</Text>
@@ -305,24 +416,19 @@ export default function PembayaranScreen() {
             {payment.expiry_time && (
               <Text style={styles.sumLabel}>Batas waktu: {formatWaktuMidtrans(payment.expiry_time)}</Text>
             )}
-            <Text style={styles.pending}>Status: {statusAkhir || 'Pending'}</Text>
-            <TouchableOpacity style={[styles.checkBtn, memproses && { opacity: 0.55 }]} onPress={periksaStatus} disabled={memproses}>
-              <Text style={styles.checkText}>{memproses ? 'Memeriksa...' : 'Periksa Status'}</Text>
-            </TouchableOpacity>
-            {statusAkhir === 'Lunas' && (
+            <Text style={styles.pending}>
+              Status: {statusAkhir || 'Pending'}
+              {(!statusAkhir || statusAkhir === 'Pending') ? ' (Memperbarui otomatis...)' : ''}
+            </Text>
+            {(statusAkhir === 'Expired' || statusAkhir === 'Batal' || statusAkhir === 'Gagal') && (
               <TouchableOpacity
-                style={styles.checkBtn}
+                style={styles.ubahBtn}
                 onPress={() => {
-                  refreshTransaksi();
-                  if (router.canDismiss()) router.dismissAll();
-                  router.replace('/(app)/transaksi');
+                  sudahRedirectRef.current = false;
+                  setPayment(null);
+                  setStatusAkhir(null);
                 }}
               >
-                <Text style={styles.checkText}>Selesai & Lihat Riwayat</Text>
-              </TouchableOpacity>
-            )}
-            {(statusAkhir === 'Expired' || statusAkhir === 'Batal' || statusAkhir === 'Gagal') && (
-              <TouchableOpacity style={styles.ubahBtn} onPress={() => { setPayment(null); setStatusAkhir(null); }}>
                 <Text style={styles.ubahText}>Buat Pembayaran Baru</Text>
               </TouchableOpacity>
             )}
@@ -408,31 +514,71 @@ export default function PembayaranScreen() {
         </Text>
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
-        <TouchableOpacity
-          style={[styles.bayarBtn, (memproses || baris.length === 0 || adaKurang || !!payment) && { opacity: 0.55 }]}
-          onPress={handleBayar}
-          disabled={memproses || baris.length === 0 || adaKurang || !!payment}
-          activeOpacity={0.85}
-        >
-          <MaterialCommunityIcons name="content-save-outline" size={20} color="#FFFFFF" />
-          <Text style={styles.bayarText}>
-            {memproses
-              ? 'Memproses...'
-              : payment
-                ? 'Menunggu Pembayaran'
+      {!payment && (
+        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 14) }]}>
+          <TouchableOpacity
+            style={[styles.bayarBtn, (memproses || baris.length === 0 || adaKurang) && { opacity: 0.55 }]}
+            onPress={handleBayar}
+            disabled={memproses || baris.length === 0 || adaKurang}
+            activeOpacity={0.85}
+          >
+            <MaterialCommunityIcons name="content-save-outline" size={20} color="#FFFFFF" />
+            <Text style={styles.bayarText}>
+              {memproses
+                ? 'Memproses...'
                 : metode === 'Tunai'
                   ? `Simpan Transaksi ${rupiah(totalHarga)}`
-                  : `Buat Pembayaran ${metode === 'Transfer' ? 'VA' : 'QRIS'} ${rupiah(totalHarga)}`}
-          </Text>
-        </TouchableOpacity>
+                  : metode === 'QRIS'
+                    ? `Konfirmasi Pembayaran QRIS ${rupiah(totalHarga)}`
+                    : `Buat Pembayaran VA ${rupiah(totalHarga)}`}
+            </Text>
+          </TouchableOpacity>
 
-        {/* [DITAMBAHKAN] Tombol Ubah Keranjang (Figma hal. 19) */}
-        <TouchableOpacity style={styles.ubahBtn} onPress={() => router.back()} disabled={memproses} activeOpacity={0.7}>
-          <MaterialCommunityIcons name="pencil-outline" size={18} color="#0052CC" />
-          <Text style={styles.ubahText}>Ubah Keranjang</Text>
-        </TouchableOpacity>
-      </View>
+          {/* [DITAMBAHKAN] Tombol Ubah Keranjang hanya tampil sebelum transaksi dibuat/dibayar */}
+          <TouchableOpacity style={styles.ubahBtn} onPress={() => router.back()} disabled={memproses} activeOpacity={0.7}>
+            <MaterialCommunityIcons name="pencil-outline" size={18} color="#0052CC" />
+            <Text style={styles.ubahText}>Ubah Keranjang</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Modal perbesar QRIS agar mudah dipindai */}
+      <Modal
+        visible={zoomQris}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setZoomQris(false)}
+      >
+        <View style={styles.zoomOverlay}>
+          <View style={styles.zoomCard}>
+            <View style={styles.zoomHeader}>
+              <Text style={styles.zoomTitle}>QRIS Resmi Frozzy</Text>
+              <TouchableOpacity
+                onPress={() => setZoomQris(false)}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <MaterialCommunityIcons name="close" size={24} color="#0F172A" />
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.zoomNominal}>{rupiah(payment ? payment.total : totalHarga)}</Text>
+            <Image source={QRIS_RESMI} style={styles.zoomImage} resizeMode="contain" />
+            <TouchableOpacity
+              style={[styles.unduhQrisBtn, { marginTop: 12 }, mengunduhQris && { opacity: 0.6 }]}
+              onPress={handleUnduhQris}
+              disabled={mengunduhQris}
+              activeOpacity={0.85}
+            >
+              <MaterialCommunityIcons name="download" size={18} color="#FFFFFF" />
+              <Text style={styles.unduhQrisText}>
+                {mengunduhQris ? 'Mengunduh...' : 'Unduh QRIS'}
+              </Text>
+            </TouchableOpacity>
+            <Text style={styles.zoomDesc}>
+              Pindai kode QRIS ini menggunakan aplikasi pembayaran yang mendukung QRIS.
+            </Text>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -515,7 +661,56 @@ const styles = StyleSheet.create({
   checkText: { color: '#FFFFFF', fontWeight: '700' },
   instruksi: { fontSize: 12, color: '#1E3A8A', textAlign: 'center', lineHeight: 17 },
   instruksiError: { fontSize: 12, color: '#B91C1C', textAlign: 'center', lineHeight: 17 },
-  qrImage: { width: 190, height: 190, borderRadius: 8, backgroundColor: '#FFFFFF' },
+  qrImageWrap: {
+    width: '100%',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+  },
+  qrImage: { width: '100%', height: 300, borderRadius: 8, backgroundColor: '#FFFFFF' },
+  zoomHintRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 8 },
+  zoomHintText: { fontSize: 12, fontWeight: '600', color: '#0052CC' },
+  unduhQrisBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#0052CC',
+    paddingVertical: 11,
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    width: '100%',
+  },
+  unduhQrisText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  zoomOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.8)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  zoomCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 16,
+    alignItems: 'center',
+  },
+  zoomHeader: {
+    width: '100%',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  zoomTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A' },
+  zoomNominal: { fontSize: 18, fontWeight: '800', color: '#0052CC', marginBottom: 10 },
+  zoomImage: { width: '100%', height: 420, backgroundColor: '#FFFFFF' },
+  zoomDesc: { fontSize: 12, color: '#475569', textAlign: 'center', marginTop: 10, lineHeight: 17 },
   kurangCard: {
     backgroundColor: '#FEF2F2', borderRadius: 16, padding: 14,
     borderWidth: 1.5, borderColor: '#FCA5A5', marginBottom: 14,

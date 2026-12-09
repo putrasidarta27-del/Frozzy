@@ -1,7 +1,8 @@
+import { useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'; // [DITAMBAHKAN] ikon vektor pengganti emoji
 import { useAuth } from '../../context/AuthContext';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import BottomNav from '../../components/BottomNav';
 // [DIUBAH] Data contoh tidak dipakai lagi, diganti data dari server
 // import { daftarTransaksi, formatRupiah, hitungTotal, hitungItem } from '../../data/transaksiData';
@@ -12,11 +13,19 @@ import NotifBell from '../../components/NotifBell';
 const formatRupiah = (angka) => `Rp${Number(angka).toLocaleString('id-ID')}`; // [DITAMBAHKAN]
 
 export default function BerandaScreen() {
-  const { user } = useAuth();
+  const { token, user } = useAuth();
 
   // [DITAMBAHKAN] Data asli dari server
-  const { transaksiList } = useTransaksi();
-  const { produkList } = useProducts();
+  const { transaksiList, refresh: refreshTransaksi } = useTransaksi();
+  const { produkList, refresh: refreshProduk } = useProducts();
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!token) return;
+      refreshTransaksi();
+      refreshProduk();
+    }, [token, refreshTransaksi, refreshProduk])
+  );
   const totalSku = produkList.length;
   const totalStok = produkList.reduce((s, p) => s + (parseInt(p.stok, 10) || 0), 0);
 
@@ -194,7 +203,13 @@ export default function BerandaScreen() {
         )}
 
         {/* [DIUBAH] Sebelumnya daftarTransaksi (data contoh), sekarang transaksiList (database) */}
-        {transaksiList.slice(0, 2).map((trx) => (
+        {transaksiList.slice(0, 2).map((trx) => {
+          const status = trx.status || 'Lunas';
+          const isLunas = status === 'Lunas' || status === 'Berhasil';
+          const isPending = status === 'Pending';
+          const badgeBg = isLunas ? '#DCFCE7' : isPending ? '#FEF3C7' : '#FEE2E2';
+          const badgeText = isLunas ? '#15803D' : isPending ? '#B45309' : '#B91C1C';
+          return (
           <TouchableOpacity
             key={trx.id}
             style={styles.trxCard}
@@ -203,8 +218,8 @@ export default function BerandaScreen() {
           >
             <View style={styles.trxRowTop}>
               <Text style={styles.trxCodeText}>{trx.id}</Text>
-              <View style={styles.greenStatusBadge}>
-                <Text style={styles.greenStatusText}>Berhasil</Text>
+              <View style={[styles.greenStatusBadge, { backgroundColor: badgeBg }]}>
+                <Text style={[styles.greenStatusText, { color: badgeText }]}>{status}</Text>
               </View>
             </View>
             {/* [DITAMBAHKAN] Garis pemisah seperti di Figma */}
@@ -215,7 +230,8 @@ export default function BerandaScreen() {
               <Text style={styles.trxPriceText}>{formatRupiah(trx.total)}</Text>
             </View>
           </TouchableOpacity>
-        ))}
+          );
+        })}
 
       </ScrollView>
 

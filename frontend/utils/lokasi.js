@@ -50,3 +50,16 @@ export function gabungKodeLokasi(freezer, rak) {
 export function freezerDariKode(kode) {
   return pecahKodeLokasi(kode)?.nama_freezer || '';
 }
+
+// Pemetaan resmi kategori produk ke kode lokasi penyimpanan (sesuai backend & migration 004)
+export const LOKASI_PER_KATEGORI = {
+  'Frozen Food': 'FZ-A01-R01',
+  Seafood: 'FZ-A02-R01',
+  Daging: 'FZ-B01-R01',
+  'Dimsum & Pau': 'FZ-B02-R01',
+  'Sayuran & Olahan': 'FZ-B03-R01',
+};
+
+export function lokasiUntukKategori(namaKategori) {
+  return LOKASI_PER_KATEGORI[String(namaKategori ?? '').trim()] || '';
+}

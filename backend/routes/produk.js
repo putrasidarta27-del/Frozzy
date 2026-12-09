@@ -125,6 +125,61 @@ async function ambilLokasi(idLokasi) {
   return rows[0] || null;
 }
 
+// Pemetaan resmi kategori -> kode lokasi penyimpanan freezer & rak
+const LOKASI_PER_KATEGORI = {
+  'Frozen Food': 'FZ-A01-R01',
+  Seafood: 'FZ-A02-R01',
+  Daging: 'FZ-B01-R01',
+  'Dimsum & Pau': 'FZ-B02-R01',
+  'Sayuran & Olahan': 'FZ-B03-R01',
+};
+
+// Cari atau buat baris lokasi berdasarkan kode lokasi resmi
+async function pastikanLokasiDariKode(kodeLokasi, keterangan = null) {
+  let lokasiId = await idLokasiDariKode(kodeLokasi);
+  if (lokasiId) return lokasiId;
+  const bagian = pecahKodeLokasi(kodeLokasi);
+  if (!bagian) return null;
+  const [buat] = await pool.query(
+    `INSERT INTO lokasi (nama_lokasi, kode_lokasi, nama_freezer, kode_rak, keterangan)
+     VALUES (?, ?, ?, ?, ?)`,
+    [kodeLokasi, kodeLokasi, bagian.nama_freezer, bagian.kode_rak, keterangan]
+  );
+  return buat.insertId;
+}
+
+// Sinkronkan baris lokasi baku dan perbarui id_lokasi seluruh produk lama sesuai kategorinya.
+// Aman dijalankan berulang kali (idempotent, tanpa menghapus data).
+export async function sinkronLokasiKategori() {
+  for (const [namaKategori, kodeLokasi] of Object.entries(LOKASI_PER_KATEGORI)) {
+    const bagian = pecahKodeLokasi(kodeLokasi);
+    if (!bagian) continue;
+    await pool.query(
+      `INSERT INTO lokasi (nama_lokasi, kode_lokasi, nama_freezer, kode_rak, keterangan)
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         nama_freezer = VALUES(nama_freezer),
+         kode_rak = VALUES(kode_rak)`,
+      [kodeLokasi, kodeLokasi, bagian.nama_freezer, bagian.kode_rak, `Lokasi kategori ${namaKategori}`]
+    );
+  }
+
+  await pool.query(
+    `UPDATE produk p
+     JOIN kategori k ON k.id_kategori = p.id_kategori
+     JOIN lokasi l ON l.kode_lokasi = CASE k.nama_kategori
+       WHEN 'Frozen Food' THEN 'FZ-A01-R01'
+       WHEN 'Seafood' THEN 'FZ-A02-R01'
+       WHEN 'Daging' THEN 'FZ-B01-R01'
+       WHEN 'Dimsum & Pau' THEN 'FZ-B02-R01'
+       WHEN 'Sayuran & Olahan' THEN 'FZ-B03-R01'
+       ELSE NULL
+     END
+     SET p.id_lokasi = l.id_lokasi
+     WHERE p.id_lokasi <> l.id_lokasi`
+  );
+}
+
 // Semua rute produk wajib login
 router.use(wajibLogin);
 
@@ -132,6 +187,17 @@ router.use(wajibLogin);
 router.get('/', async (req, res) => {
   const [rows] = await pool.query(`${SELECT_PRODUK} ORDER BY p.id_produk DESC`);
   res.json(rows);
+});
+
+// GET /produk/kategori : daftar semua kategori dari database beserta kode lokasi bakunya
+router.get('/kategori', async (req, res) => {
+  const [rows] = await pool.query('SELECT id_kategori, nama_kategori FROM kategori ORDER BY id_kategori ASC');
+  res.json(
+    rows.map((r) => ({
+      ...r,
+      kode_lokasi: LOKASI_PER_KATEGORI[r.nama_kategori] || null,
+    }))
+  );
 });
 
 // ============================================================
@@ -293,14 +359,9 @@ router.post('/', khususPemilik, terimaFoto, async (req, res) => {
   const kategoriId = await idKategori(req.body.kategori);
   if (!kategoriId) return batal(400, 'Kategori tidak dikenal');
 
-  // [DITAMBAHKAN - Fitur Lokasi] Produk baru WAJIB punya kode lokasi yang valid.
-  // Kode dipakai untuk mencari baris lokasi; bila kodenya belum pernah dipakai,
-  // baris lokasi baru dibuat otomatis (nama_lokasi = kode itu sendiri).
-  //
-  // [KOMPATIBILITAS] Klien lama hanya mengirim `lokasi` (nama lokasi). Bila
-  // `kode_lokasi` tidak dikirim tetapi `lokasi` cocok dengan baris lokasi yang
-  // sudah ada, baris itu dipakai tanpa memaksa klien lama berubah.
-  const kodeLokasi = rapikanKodeLokasi(req.body.kode_lokasi);
+  // Kode lokasi mengikuti pemetaan kategori secara otomatis bila kategori memiliki pemetaan baku.
+  const kodeKategori = LOKASI_PER_KATEGORI[String(req.body.kategori ?? '').trim()];
+  const kodeLokasi = kodeKategori || rapikanKodeLokasi(req.body.kode_lokasi);
   let lokasiId = null;
   if (!kodeLokasi && req.body.lokasi) {
     lokasiId = await idLokasi(String(req.body.lokasi));
@@ -310,17 +371,10 @@ router.post('/', khususPemilik, terimaFoto, async (req, res) => {
     if (!POLA_KODE_LOKASI.test(kodeLokasi)) {
       return batal(400, 'Format kode lokasi tidak valid. Gunakan format FZ-A01-R01');
     }
-    lokasiId = await idLokasiDariKode(kodeLokasi);
-    if (!lokasiId) {
-      const bagianLokasi = pecahKodeLokasi(kodeLokasi);
-      const [buat] = await pool.query(
-        `INSERT INTO lokasi (nama_lokasi, kode_lokasi, nama_freezer, kode_rak, keterangan)
-         VALUES (?, ?, ?, ?, ?)`,
-        [kodeLokasi, kodeLokasi, bagianLokasi.nama_freezer, bagianLokasi.kode_rak,
-          req.body.keterangan_lokasi ? String(req.body.keterangan_lokasi).slice(0, 255) : null]
-      );
-      lokasiId = buat.insertId;
-    }
+    lokasiId = await pastikanLokasiDariKode(
+      kodeLokasi,
+      req.body.keterangan_lokasi ? String(req.body.keterangan_lokasi).slice(0, 255) : null
+    );
   }
 
   const conn = await pool.getConnection();
@@ -381,35 +435,28 @@ router.put('/:id', khususPemilik, terimaFoto, async (req, res) => {
   if (barcode.length > 20) return batal(400, 'Barcode maksimal 20 karakter');
 
   let kategoriId = lama.id_kategori;
+  let namaKategoriBaru = lama.kategori;
   if (b.kategori !== undefined) {
     kategoriId = await idKategori(b.kategori);
     if (!kategoriId) return batal(400, 'Kategori tidak dikenal');
+    namaKategoriBaru = String(b.kategori).trim();
   }
 
-  // [DITAMBAHKAN - Fitur Lokasi] Ubah kode lokasi produk (opsional).
-  // Bila `kode_lokasi` tidak dikirim, lokasi lama TIDAK berubah.
-  // Bila dikirim kosong -> ditolak (satu produk selalu punya satu lokasi utama).
-  // Kode baru yang belum terdaftar otomatis dibuatkan baris lokasinya.
+  // Kode lokasi mengikuti pemetaan kategori secara otomatis jika kategori berubah atau memiliki pemetaan baku.
   let lokasiId = lama.id_lokasi;
-  if (b.kode_lokasi !== undefined) {
+  const kodeKategoriBaru = LOKASI_PER_KATEGORI[namaKategoriBaru];
+  if (b.kategori !== undefined && kodeKategoriBaru) {
+    lokasiId = await pastikanLokasiDariKode(kodeKategoriBaru);
+  } else if (b.kode_lokasi !== undefined) {
     const kodeLokasi = rapikanKodeLokasi(b.kode_lokasi);
     if (!kodeLokasi) return batal(400, 'Kode lokasi tidak boleh kosong');
     if (!POLA_KODE_LOKASI.test(kodeLokasi)) {
       return batal(400, 'Format kode lokasi tidak valid. Gunakan format FZ-A01-R01');
     }
-    const idBaru = await idLokasiDariKode(kodeLokasi);
-    if (idBaru) {
-      lokasiId = idBaru;
-    } else {
-      const bagian = pecahKodeLokasi(kodeLokasi);
-      const [buat] = await pool.query(
-        `INSERT INTO lokasi (nama_lokasi, kode_lokasi, nama_freezer, kode_rak, keterangan)
-         VALUES (?, ?, ?, ?, ?)`,
-        [kodeLokasi, kodeLokasi, bagian.nama_freezer, bagian.kode_rak,
-          b.keterangan_lokasi ? String(b.keterangan_lokasi).slice(0, 255) : null]
-      );
-      lokasiId = buat.insertId;
-    }
+    lokasiId = await pastikanLokasiDariKode(
+      kodeLokasi,
+      b.keterangan_lokasi ? String(b.keterangan_lokasi).slice(0, 255) : null
+    );
   }
 
   const imageUrl = fotoBaru || lama.image_url;
@@ -462,13 +509,21 @@ router.delete('/:id', khususPemilik, async (req, res) => {
   const lama = id ? await ambilSatu(id) : null;
   if (!lama) return res.status(404).json({ pesan: 'Produk tidak ditemukan' });
 
-  // Produk yang sudah pernah terjual tidak boleh dihapus (menjaga riwayat transaksi)
+  // Produk yang sudah pernah terjual atau memiliki riwayat barang masuk tidak boleh dihapus
   const [dipakai] = await pool.query(
     'SELECT COUNT(*) AS jumlah FROM detail_transaksi WHERE id_produk = ?',
     [id]
   );
   if (dipakai[0].jumlah > 0) {
     return res.status(409).json({ pesan: 'Produk sudah dipakai di transaksi, tidak bisa dihapus' });
+  }
+
+  const [riwayatMasuk] = await pool.query(
+    'SELECT COUNT(*) AS jumlah FROM barang_masuk WHERE id_produk = ?',
+    [id]
+  );
+  if (riwayatMasuk[0].jumlah > 0) {
+    return res.status(409).json({ pesan: 'Produk memiliki riwayat barang masuk, tidak bisa dihapus' });
   }
 
   const conn = await pool.getConnection();

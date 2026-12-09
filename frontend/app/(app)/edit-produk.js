@@ -1,20 +1,23 @@
-import { useState, useEffect } from 'react'; // [DIUBAH] tambah useEffect
+import { useState, useEffect, useCallback } from 'react'; // [DIUBAH] tambah useEffect, useCallback
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, Image, Modal, FlatList } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAuth } from '../../context/AuthContext';
 import { useProducts } from '../../context/ProductContext';
-import { rapikanKodeLokasi, kodeLokasiValid, CONTOH_KODE_LOKASI } from '../../utils/lokasi'; // [DITAMBAHKAN - Fitur Lokasi]
+import { ambilSemuaKategori } from '../../services/produkService';
+import { rapikanKodeLokasi, kodeLokasiValid, lokasiUntukKategori, CONTOH_KODE_LOKASI } from '../../utils/lokasi'; // [DITAMBAHKAN - Fitur Lokasi]
 
-const daftarKategori = ['Frozen Food', 'Seafood', 'Daging', 'Dimsum & Pau', 'Sayuran & Olahan'];
 const MAX_NAMA = 50;
 const MAX_FILE_SIZE = 2 * 1024 * 1024; // sesuai teks desain: maksimal 2MB
 
 export default function EditProdukScreen() {
   const params = useLocalSearchParams();
+  const { token, user } = useAuth();
   const { produkList, updateProduct, ubahLokasi } = useProducts(); // [DIUBAH - Fitur Lokasi] tambah ubahLokasi
   const insets = useSafeAreaInsets();
+  const boleh = user?.role === 'Pemilik';
 
   const produk = produkList.find((p) => p.id === params.id);
 
@@ -24,16 +27,57 @@ export default function EditProdukScreen() {
   const [barcode, setBarcode] = useState(produk?.sku || '');
   const [harga, setHarga] = useState(String(produk?.harga || '').replace(/\D/g, ''));
   const [stok, setStok] = useState(parseInt(produk?.stok, 10) || 0);
+  const [stokMin, setStokMin] = useState(String(produk?.stokMin ?? 10));
   const [fotoBaru, setFotoBaru] = useState(null); // hanya terisi kalau foto diganti
   // [DITAMBAHKAN - Fitur Lokasi] kode lokasi rak bisa diubah dari sini
   const [kodeLokasi, setKodeLokasi] = useState(produk?.kodeLokasi || '');
   const [modalKategori, setModalKategori] = useState(false);
+  const [daftarKategori, setDaftarKategori] = useState([]);
+  const [loadingKategori, setLoadingKategori] = useState(false);
+  const [errorKategori, setErrorKategori] = useState('');
   const [menyimpan, setMenyimpan] = useState(false); // [DITAMBAHKAN]
+
+  const muatKategori = useCallback(async () => {
+    if (!token || !boleh) return;
+    setLoadingKategori(true);
+    setErrorKategori('');
+    try {
+      const rows = await ambilSemuaKategori(token);
+      setDaftarKategori((rows || []).map((r) => r.nama_kategori).filter(Boolean));
+    } catch (e) {
+      setErrorKategori(e?.message || 'Gagal memuat daftar kategori dari server.');
+    } finally {
+      setLoadingKategori(false);
+    }
+  }, [token, boleh]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    muatKategori();
+  }, [muatKategori]);
 
   // [DITAMBAHKAN] Menerima kode dari layar scan (harus di atas blok "if (!produk)")
   useEffect(() => {
     if (params.kodeScan) setBarcode(String(params.kodeScan).slice(0, 20));
   }, [params.kodeScanId]);
+
+  if (!boleh) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 }]}>
+        <MaterialCommunityIcons name="lock-outline" size={48} color="#94A3B8" />
+        <Text style={{ fontSize: 16, fontWeight: '700', color: '#0F172A', marginTop: 12 }}>Khusus Pemilik</Text>
+        <Text style={{ fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 6 }}>
+          Hanya Pemilik usaha yang dapat mengubah data produk.
+        </Text>
+        <TouchableOpacity
+          style={{ marginTop: 16, backgroundColor: '#0052CC', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 }}
+          onPress={() => router.back()}
+        >
+          <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Kembali</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   if (!produk) {
     return (
@@ -96,6 +140,12 @@ export default function EditProdukScreen() {
       return;
     }
 
+    const stokMinBersih = stokMin.trim();
+    if (!/^\d+$/.test(stokMinBersih)) {
+      Alert.alert('Stok Minimum Tidak Valid', 'Stok minimum harus berupa bilangan bulat 0 atau lebih.');
+      return;
+    }
+
     // [DITAMBAHKAN - Fitur Lokasi] Validasi kode lokasi bila diubah
     const kodeLokasiBaru = rapikanKodeLokasi(kodeLokasi);
     const lokasiBerubah = kodeLokasiBaru !== rapikanKodeLokasi(produk.kodeLokasi || '');
@@ -113,6 +163,7 @@ export default function EditProdukScreen() {
       sku: barcode.trim() || produk.sku,
       harga: `Rp${parseInt(harga, 10).toLocaleString('id-ID')}`,
       stok: `${stok} pcs`,
+      stokMin: String(parseInt(stokMin.trim(), 10)),
     };
     if (fotoBaru) perubahan.image = { uri: fotoBaru };
 
@@ -196,22 +247,37 @@ export default function EditProdukScreen() {
 
         {/* Kategori */}
         <Text style={[styles.label, { marginTop: 18 }]}>Kategori</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
-          {daftarKategori.map((k) => {
-            const aktif = k === kategori;
-            return (
-              <TouchableOpacity
-                key={k}
-                style={[styles.chip, aktif && styles.chipActive]}
-                onPress={() => setKategori(k)}
-                activeOpacity={0.8}
-              >
-                {aktif && <MaterialCommunityIcons name="check" size={14} color="#FFFFFF" />}
-                <Text style={[styles.chipText, aktif && styles.chipTextActive]}>{k}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
+        {loadingKategori ? (
+          <Text style={{ fontSize: 12, color: '#64748B', marginBottom: 10 }}>Memuat kategori dari server...</Text>
+        ) : errorKategori ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, backgroundColor: '#FEF2F2', padding: 10, borderRadius: 10 }}>
+            <Text style={{ fontSize: 12, color: '#B91C1C', flex: 1 }}>{errorKategori}</Text>
+            <TouchableOpacity onPress={muatKategori} style={{ marginLeft: 10 }}>
+              <Text style={{ fontSize: 12, color: '#0052CC', fontWeight: '700' }}>Coba Lagi</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+            {daftarKategori.map((k) => {
+              const aktif = k === kategori;
+              return (
+                <TouchableOpacity
+                  key={k}
+                  style={[styles.chip, aktif && styles.chipActive]}
+                  onPress={() => {
+                    setKategori(k);
+                    const kodeOtomatis = lokasiUntukKategori(k);
+                    if (kodeOtomatis) setKodeLokasi(kodeOtomatis);
+                  }}
+                  activeOpacity={0.8}
+                >
+                  {aktif && <MaterialCommunityIcons name="check" size={14} color="#FFFFFF" />}
+                  <Text style={[styles.chipText, aktif && styles.chipTextActive]}>{k}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        )}
         <TouchableOpacity style={styles.inputBox} onPress={() => setModalKategori(true)} activeOpacity={0.8}>
           <Text style={[styles.inputField, { paddingVertical: 0 }]}>{kategori}</Text>
           <MaterialCommunityIcons name="chevron-down" size={22} color="#334155" />
@@ -274,6 +340,20 @@ export default function EditProdukScreen() {
           </View>
         </View>
 
+        {/* Stok Minimum (Batas Peringatan) */}
+        <Text style={[styles.label, { marginTop: 18 }]}>Stok Minimum (Batas Peringatan)</Text>
+        <View style={styles.inputBox}>
+          <TextInput
+            style={styles.inputField}
+            value={stokMin}
+            onChangeText={(t) => setStokMin(t.replace(/[^0-9]/g, ''))}
+            keyboardType="number-pad"
+            placeholder="10"
+            placeholderTextColor="#94A3B8"
+          />
+          <Text style={styles.suffix}>pcs</Text>
+        </View>
+
         {/* [DITAMBAHKAN - Fitur Lokasi] Lokasi rak penyimpanan */}
         <Text style={[styles.label, { marginTop: 18 }]}>Lokasi Penyimpanan</Text>
         <View style={styles.inputBox}>
@@ -314,7 +394,7 @@ export default function EditProdukScreen() {
               <MaterialCommunityIcons name="warehouse" size={14} color="#0052CC" />
               <Text style={styles.statusLabel}>Lokasi Freezer:</Text>
             </View>
-            <Text style={styles.locationValue}>Chiller B-03 (Depan)</Text>
+            <Text style={styles.locationValue}>{kodeLokasi || produk.lokasi || '-'}</Text>
           </View>
         </View>
       </ScrollView>
@@ -346,22 +426,39 @@ export default function EditProdukScreen() {
                 <MaterialCommunityIcons name="close" size={22} color="#64748B" />
               </TouchableOpacity>
             </View>
-            <FlatList
-              data={daftarKategori}
-              keyExtractor={(item) => item}
-              renderItem={({ item }) => (
+            {loadingKategori ? (
+              <Text style={{ textAlign: 'center', color: '#64748B', paddingVertical: 20 }}>Memuat kategori...</Text>
+            ) : errorKategori ? (
+              <View style={{ alignItems: 'center', paddingVertical: 16 }}>
+                <Text style={{ color: '#B91C1C', textAlign: 'center', marginBottom: 10 }}>{errorKategori}</Text>
                 <TouchableOpacity
-                  style={[styles.modalItem, kategori === item && { backgroundColor: '#F8FAFC' }]}
-                  onPress={() => {
-                    setKategori(item);
-                    setModalKategori(false);
-                  }}
+                  style={{ backgroundColor: '#0052CC', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 }}
+                  onPress={muatKategori}
                 >
-                  <Text style={[styles.modalItemText, kategori === item && { color: '#0052CC', fontWeight: '700' }]}>{item}</Text>
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Coba Lagi</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <FlatList
+                data={daftarKategori}
+                keyExtractor={(item) => item}
+                ListEmptyComponent={<Text style={{ textAlign: 'center', color: '#64748B', paddingVertical: 16 }}>Belum ada kategori.</Text>}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={[styles.modalItem, kategori === item && { backgroundColor: '#F8FAFC' }]}
+                    onPress={() => {
+                      setKategori(item);
+                      const kodeOtomatis = lokasiUntukKategori(item);
+                      if (kodeOtomatis) setKodeLokasi(kodeOtomatis);
+                      setModalKategori(false);
+                    }}
+                  >
+                    <Text style={[styles.modalItemText, kategori === item && { color: '#0052CC', fontWeight: '700' }]}>{item}</Text>
                   {kategori === item && <MaterialCommunityIcons name="check" size={18} color="#0052CC" />}
                 </TouchableOpacity>
               )}
-            />
+              />
+            )}
           </View>
         </View>
       </Modal>

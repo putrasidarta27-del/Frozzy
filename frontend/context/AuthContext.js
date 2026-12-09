@@ -130,14 +130,18 @@ export function AuthProvider({ children }) {
     return jalankanPengecekan();
   }, [jalankanPengecekan]);
 
-  async function signIn(email, password) {
+  async function signIn(email, password, rememberMe = true) {
     // [DIUBAH] Kalau gagal, error dilempar ke layar login
     const data = await apiFetch('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
 
-    await SecureStore.setItemAsync(TOKEN_KEY, data.token);
+    if (rememberMe) {
+      await SecureStore.setItemAsync(TOKEN_KEY, data.token);
+    } else {
+      await SecureStore.deleteItemAsync(TOKEN_KEY);
+    }
     setToken(data.token);
     setUser(data.user);
     setConnectionError(null);

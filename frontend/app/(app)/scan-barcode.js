@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 
 import {
   View,
@@ -9,21 +9,40 @@ import {
   ScrollView,
   Alert,
   TextInput,
+  ActivityIndicator,
+  Linking,
 } from 'react-native';
 import {
   CameraView,
   useCameraPermissions,
 } from 'expo-camera';
-import { router, useLocalSearchParams } from 'expo-router'; // [DIUBAH] tambah useLocalSearchParams
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router'; // [DIUBAH] tambah useLocalSearchParams, useFocusEffect
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useProducts } from '../../context/ProductContext';
-import { BASE_URL } from '../../services/produkService';
 
 const angka = (teks) => parseInt(String(teks).replace(/\D/g, ''), 10) || 0;
+const BARCODE_TYPES = [
+  'ean13',
+  'ean8',
+  'upc_a',
+  'upc_e',
+  'code128',
+  'code39',
+  'code93',
+  'itf14',
+  'codabar',
+  'qr',
+];
 
 export default function ScanBarcodeScreen() {
   const [permission, requestPermission] = useCameraPermissions();
+  const [isFocused, setIsFocused] = useState(true);
   const [hasilScan, setHasilScan] = useState(null);
+  const [cameraSiap, setCameraSiap] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const [torchAktif, setTorchAktif] = useState(false);
+  const [memprosesScan, setMemprosesScan] = useState(false);
+  const scanLockRef = useRef(false);
   const { produkList } = useProducts();
   const [qty, setQty] = useState(1);
   const [kodeManual, setKodeManual] = useState('');
@@ -33,6 +52,17 @@ export default function ScanBarcodeScreen() {
   const modeIsi = params.mode === 'isi';
   const kembaliKe = params.kembaliKe ? String(params.kembaliKe) : '/(app)/tambah-produk';
   const idProduk = params.idProduk ? String(params.idProduk) : '';
+
+  useFocusEffect(
+    useCallback(() => {
+      setIsFocused(true);
+      scanLockRef.current = false;
+      return () => {
+        setIsFocused(false);
+        setTorchAktif(false);
+      };
+    }, [])
+  );
 
   // [DITAMBAHKAN] Kirim kode ke form lalu kembali ke form
   const pakaiKode = (kode) => {
@@ -46,6 +76,34 @@ export default function ScanBarcodeScreen() {
     });
   };
 
+  const resetScan = () => {
+    scanLockRef.current = false;
+    setMemprosesScan(false);
+    setCameraError('');
+    setHasilScan(null);
+  };
+
+  const handleBarCodeScanned = (result) => {
+    if (scanLockRef.current) return;
+    const rawData = String(result?.data ?? '').trim();
+    if (!rawData) return;
+
+    scanLockRef.current = true;
+    setMemprosesScan(true);
+    setTorchAktif(false);
+
+    if (modeIsi) {
+      setHasilScan({ data: rawData, type: result?.type || 'barcode' });
+      setMemprosesScan(false);
+      pakaiKode(rawData);
+      return;
+    }
+
+    setHasilScan({ data: rawData, type: result?.type || 'barcode' });
+    setQty(1);
+    setMemprosesScan(false);
+  };
+
   if (!permission) {
     return (
       <View style={styles.center}>
@@ -55,16 +113,27 @@ export default function ScanBarcodeScreen() {
   }
 
   if (!permission.granted) {
+    const bisaTanyaLagi = permission.canAskAgain !== false;
     return (
       <View style={styles.center}>
-        <MaterialCommunityIcons name="camera-off" size={48} color="#64748B" style={{ marginBottom: 16 }} />
+        <MaterialCommunityIcons name="camera-off" size={48} color="#0052CC" style={{ marginBottom: 16 }} />
         <Text style={styles.title}>Izin Kamera Dibutuhkan</Text>
         <Text style={styles.description}>
-          Frozzy membutuhkan akses kamera untuk memindai barcode produk di gudang.
+          {bisaTanyaLagi
+            ? 'Frozzy membutuhkan akses kamera untuk memindai barcode produk di gudang.'
+            : 'Izin kamera ditolak. Aktifkan izin Kamera melalui Pengaturan perangkat (Aplikasi > Izin > Kamera), lalu kembali ke halaman ini.'}
         </Text>
-        <TouchableOpacity style={styles.primaryButton} onPress={requestPermission} activeOpacity={0.8}>
-          <Text style={styles.primaryButtonText}>Izinkan Kamera</Text>
-        </TouchableOpacity>
+        {bisaTanyaLagi ? (
+          <TouchableOpacity style={styles.primaryButton} onPress={requestPermission} activeOpacity={0.8}>
+            <MaterialCommunityIcons name="camera-outline" size={18} color="#FFFFFF" />
+            <Text style={styles.primaryButtonText}>Izinkan Kamera</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={styles.primaryButton} onPress={() => Linking.openSettings()} activeOpacity={0.8}>
+            <MaterialCommunityIcons name="cog-outline" size={18} color="#FFFFFF" />
+            <Text style={styles.primaryButtonText}>Buka Pengaturan</Text>
+          </TouchableOpacity>
+        )}
         <TouchableOpacity style={styles.secondaryButton} onPress={() => router.back()} activeOpacity={0.7}>
           <Text style={styles.secondaryButtonText}>Kembali</Text>
         </TouchableOpacity>
@@ -119,28 +188,70 @@ export default function ScanBarcodeScreen() {
             </Text>
 
             <View style={styles.cameraContainer}>
-              <CameraView
-                style={styles.camera}
-                facing="back"
-                barcodeScannerSettings={{
-                  barcodeTypes: ['ean13', 'ean8', 'upc_a', 'upc_e', 'code128', 'code39', 'qr'],
-                }}
-                onBarcodeScanned={({ data, type }) => {
-                  // [DIUBAH] Pada mode isi, hasil pertama langsung dikirim ke form
-                  if (modeIsi) {
-                    if (!hasilScan) {
-                      setHasilScan({ data, type });
-                      pakaiKode(data);
-                    }
-                    return;
-                  }
-                  // Kamera mengirim hasil berulang; hanya hasil pertama yang dipakai
-                  setHasilScan((lama) => lama || { data, type });
-                  setQty(1);
-                }}
-              />
-              <View style={styles.scanOverlayBox}>
+              {isFocused && !cameraError ? (
+                <CameraView
+                  style={styles.camera}
+                  facing="back"
+                  enableTorch={torchAktif}
+                  autofocus="off"
+                  barcodeScannerSettings={{
+                    barcodeTypes: BARCODE_TYPES,
+                  }}
+                  onCameraReady={() => setCameraSiap(true)}
+                  onMountError={(e) => {
+                    setCameraError(e?.message || 'Kamera gagal diaktifkan pada perangkat ini.');
+                  }}
+                  onBarcodeScanned={handleBarCodeScanned}
+                />
+              ) : cameraError ? (
+                <View style={styles.cameraErrorBox}>
+                  <MaterialCommunityIcons name="camera-off-outline" size={36} color="#FCA5A5" />
+                  <Text style={styles.cameraErrorText}>{cameraError}</Text>
+                  <TouchableOpacity
+                    style={styles.retryCamBtn}
+                    onPress={() => {
+                      setCameraError('');
+                      setCameraSiap(false);
+                    }}
+                  >
+                    <Text style={styles.retryCamText}>Coba Aktifkan Lagi</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+
+              <View style={styles.scanOverlayBox} pointerEvents="none">
                 <View style={styles.scanLaser} />
+              </View>
+
+              {/* Status kamera & tombol senter */}
+              <View style={styles.cameraTopBar}>
+                <View style={styles.scanStatusPill}>
+                  {memprosesScan || !cameraSiap ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <MaterialCommunityIcons name="barcode-scan" size={14} color="#FFFFFF" />
+                  )}
+                  <Text style={styles.scanStatusText}>
+                    {memprosesScan
+                      ? 'Memproses barcode...'
+                      : cameraSiap
+                        ? 'Arahkan ke barcode'
+                        : 'Menyiapkan kamera...'}
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.torchButton, torchAktif && styles.torchButtonActive]}
+                  onPress={() => setTorchAktif((v) => !v)}
+                  activeOpacity={0.8}
+                  accessibilityLabel="Nyalakan atau matikan senter"
+                >
+                  <MaterialCommunityIcons
+                    name={torchAktif ? 'flashlight' : 'flashlight-off'}
+                    size={20}
+                    color="#FFFFFF"
+                  />
+                </TouchableOpacity>
               </View>
             </View>
 
@@ -177,7 +288,9 @@ export default function ScanBarcodeScreen() {
           <View style={styles.resultCard}>
             <View style={styles.badgeSuccess}>
               <MaterialCommunityIcons name="check-circle" size={14} color="#16A34A" />
-              <Text style={styles.badgeSuccessText}>Barcode Dikenali</Text>
+              <Text style={styles.badgeSuccessText}>
+                Barcode Terbaca ({hasilScan.data})
+              </Text>
             </View>
 
             <View style={styles.productRow}>
@@ -258,7 +371,7 @@ export default function ScanBarcodeScreen() {
 
             <TouchableOpacity
               style={styles.secondaryButton}
-              onPress={() => setHasilScan(null)}
+              onPress={resetScan}
               activeOpacity={0.7}
             >
               <MaterialCommunityIcons name="scan-helper" size={18} color="#0F172A" />
@@ -298,7 +411,7 @@ export default function ScanBarcodeScreen() {
 
             <TouchableOpacity
               style={styles.secondaryButton}
-              onPress={() => setHasilScan(null)}
+              onPress={resetScan}
               activeOpacity={0.7}
             >
               <MaterialCommunityIcons name="refresh" size={18} color="#0F172A" />
@@ -352,6 +465,54 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   scanLaser: { width: '90%', height: 2, backgroundColor: '#EF4444', shadowColor: '#EF4444', shadowRadius: 6, shadowOpacity: 0.8 },
+  cameraTopBar: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  scanStatusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.7)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+  },
+  scanStatusText: { color: '#FFFFFF', fontSize: 11, fontWeight: '600' },
+  torchButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(15, 23, 42, 0.7)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.25)',
+  },
+  torchButtonActive: {
+    backgroundColor: '#0052CC',
+    borderColor: '#FFFFFF',
+  },
+  cameraErrorBox: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+    gap: 10,
+  },
+  cameraErrorText: { color: '#F8FAFC', fontSize: 12, textAlign: 'center', lineHeight: 17 },
+  retryCamBtn: {
+    backgroundColor: '#0052CC',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  retryCamText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   tipsCard: {
     flexDirection: 'row',
     backgroundColor: '#EFF6FF',

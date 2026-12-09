@@ -1,4 +1,4 @@
-﻿import { router } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import {
   View,
@@ -27,14 +27,19 @@ export default function SignInScreen() {
   const [loading, setLoading] = useState(false);
 
   async function handleLogin() {
-    if (!email || !password) {
-      Alert.alert('Peringatan', 'ID Karyawan / Username dan Kata Sandi wajib diisi');
+    const emailBersih = email.trim().toLowerCase();
+    if (!emailBersih || !password) {
+      Alert.alert('Peringatan', 'Email dan Kata Sandi wajib diisi');
+      return;
+    }
+    if (!/^\S+@\S+\.\S+$/.test(emailBersih)) {
+      Alert.alert('Peringatan', 'Format email tidak valid');
       return;
     }
 
     try {
       setLoading(true);
-      await signIn(email, password);
+      await signIn(emailBersih, password, rememberMe);
     } catch (e) {
       Alert.alert('Login Gagal', e.message);
     } finally {
@@ -72,15 +77,16 @@ export default function SignInScreen() {
 
         {/* Form */}
         <View style={styles.formCard}>
-          <Text style={styles.label}>ID Karyawan / Username</Text>
+          <Text style={styles.label}>Email</Text>
           <View style={styles.inputContainer}>
-            <Ionicons name="person-outline" size={20} color={MUTED} />
+            <Ionicons name="mail-outline" size={20} color={MUTED} />
             <TextInput
               style={styles.input}
-              placeholder="Masukkan ID Karyawan atau Username"
+              placeholder="Masukkan email akun"
               placeholderTextColor="#A0AEC0"
               autoCapitalize="none"
               autoCorrect={false}
+              keyboardType="email-address"
               value={email}
               onChangeText={setEmail}
             />

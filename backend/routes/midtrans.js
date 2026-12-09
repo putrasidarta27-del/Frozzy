@@ -196,11 +196,19 @@ router.post('/create', wajibLogin, async (req, res, next) => {
       'UPDATE transaksi SET midtrans_va_number=?,midtrans_qr_string=?,midtrans_expiry_time=? WHERE id_transaksi=?',
       [info.va_number, info.qr_string, parseExpiryWib(info.expiry_time), idTransaksi]
     );
+    // [DITAMBAHKAN] Kirim stokBerubah di response agar frontend bisa simpan data stok
+    const stokBerubah = produk.map((p) => ({
+      nama: p.nama_produk,
+      jumlah: quantities.get(p.id_produk),
+      sebelum: p.stok_terakhir,
+      sesudah: p.stok_terakhir - quantities.get(p.id_produk),
+    }));
     res.status(201).json({
       id_transaksi: idTransaksi,
       order_id: orderId,
       total,
       status_pembayaran: 'Pending',
+      stokBerubah,
       ...info,
     });
   } catch (e) {
@@ -215,6 +223,7 @@ router.post('/create', wajibLogin, async (req, res, next) => {
 export async function terapkanStatusMidtrans(n) {
   const conn = await pool.getConnection();
   const notifItems = [];
+  let stokBerubah = [];
   let statusAkhir;
 
   try {
@@ -238,6 +247,7 @@ export async function terapkanStatusMidtrans(n) {
 
     if (status === 'Lunas') {
       const [details] = await conn.query('SELECT * FROM detail_transaksi WHERE id_transaksi=?', [trx.id_transaksi]);
+      stokBerubah = [];
       for (const d of details) {
         const [prodRows] = await conn.query(
           'SELECT nama_produk, stok_terakhir FROM produk WHERE id_produk=? FOR UPDATE',
@@ -255,6 +265,12 @@ export async function terapkanStatusMidtrans(n) {
           'INSERT INTO riwayat_stok (id_produk,jumlah_stok,arah,keterangan_stok) VALUES (?,?,?,?)',
           [d.id_produk, d.jumlah_transaksi, 'keluar', `Penjualan Midtrans #${trx.id_transaksi}`]
         );
+        stokBerubah.push({
+          nama: prod.nama_produk,
+          jumlah: d.jumlah_transaksi,
+          sebelum: prod.stok_terakhir,
+          sesudah: prod.stok_terakhir - d.jumlah_transaksi,
+        });
         notifItems.push({
           idProduk: d.id_produk,
           namaProduk: prod.nama_produk,
@@ -277,7 +293,12 @@ export async function terapkanStatusMidtrans(n) {
   for (const item of notifItems) {
     notifStok(item);
   }
-  return { http: 200, body: { ok: true, status: statusAkhir } };
+  // [DITAMBAHKAN] Kirim stokBerubah saat status jadi Lunas
+  const body = { ok: true, status: statusAkhir };
+  if (statusAkhir === 'Lunas' && stokBerubah && stokBerubah.length > 0) {
+    body.stokBerubah = stokBerubah;
+  }
+  return { http: 200, body };
 }
 
 router.post('/notification', async (req, res, next) => {
@@ -313,9 +334,6 @@ router.get('/status/:orderId', wajibLogin, async (req, res, next) => {
     );
     const trx = rows[0];
     if (!trx) return res.status(404).json({ pesan: 'Transaksi tidak ditemukan' });
-    if (req.user.role !== 'Pemilik' && Number(trx.id_user) !== Number(req.user.sub)) {
-      return res.status(404).json({ pesan: 'Transaksi tidak ditemukan' });
-    }
 
     if (trx.status_pembayaran === 'Lunas') {
       return res.json({ transaction_status: 'settlement', status_pembayaran: 'Lunas', payment: trx });
@@ -338,15 +356,21 @@ router.get('/status/:orderId', wajibLogin, async (req, res, next) => {
       });
     }
 
+    let hasilTerapkan = null;
     if (statusMidtrans?.transaction_status) {
-      await terapkanStatusMidtrans({
+      hasilTerapkan = await terapkanStatusMidtrans({
         ...statusMidtrans,
         order_id: orderId,
         gross_amount: statusMidtrans.gross_amount ?? `${trx.total_transaksi}.00`,
       });
     }
     const [baru] = await pool.query('SELECT status_pembayaran FROM transaksi WHERE order_id_midtrans=?', [orderId]);
-    res.json({ ...statusMidtrans, status_pembayaran: baru[0].status_pembayaran, payment: trx });
+    res.json({
+      ...statusMidtrans,
+      status_pembayaran: baru[0].status_pembayaran,
+      ...(hasilTerapkan?.body?.stokBerubah ? { stokBerubah: hasilTerapkan.body.stokBerubah } : {}),
+      payment: trx,
+    });
   } catch (e) {
     next(e);
   }

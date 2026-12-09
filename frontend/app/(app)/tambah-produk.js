@@ -1,18 +1,24 @@
-import { useState, useEffect } from 'react'; // [DIUBAH] tambah useEffect
+import { useState, useEffect, useCallback } from 'react'; // [DIUBAH] tambah useEffect, useCallback
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, Image, Modal, FlatList } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router'; // [DIUBAH]
 import * as ImagePicker from 'expo-image-picker';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useAuth } from '../../context/AuthContext';
 import { useProducts } from '../../context/ProductContext';
-import { gabungKodeLokasi, kodeLokasiValid, CONTOH_KODE_LOKASI } from '../../utils/lokasi'; // [DITAMBAHKAN - Fitur Lokasi]
+import { ambilSemuaKategori } from '../../services/produkService';
+import { gabungKodeLokasi, kodeLokasiValid, pecahKodeLokasi, lokasiUntukKategori, CONTOH_KODE_LOKASI } from '../../utils/lokasi'; // [DITAMBAHKAN - Fitur Lokasi]
 
 export default function TambahProdukScreen() {
+  const { token, user } = useAuth();
   const { addProduct, produkList } = useProducts(); // [DIUBAH] tambah produkList untuk saran freezer
+  const boleh = user?.role === 'Pemilik';
 
   const [namaProduk, setNamaProduk] = useState('');
   const [kategori, setKategori] = useState('Pilih Kategori');
   const [barcode, setBarcode] = useState('');
   const [harga, setHarga] = useState('');
   const [stok, setStok] = useState('');
+  const [stokMin, setStokMin] = useState('10');
   // [DITAMBAHKAN - Fitur Lokasi] lokasi rak penyimpanan produk
   const [freezer, setFreezer] = useState('');
   const [rak, setRak] = useState('R01');
@@ -31,7 +37,28 @@ export default function TambahProdukScreen() {
   }, [params.barcode]);
 
   const [modalKategoriVisible, setModalKategoriVisible] = useState(false);
-  const daftarKategori = ['Frozen Food', 'Seafood', 'Daging', 'Dimsum & Pau', 'Sayuran & Olahan'];
+  const [daftarKategori, setDaftarKategori] = useState([]);
+  const [loadingKategori, setLoadingKategori] = useState(false);
+  const [errorKategori, setErrorKategori] = useState('');
+
+  const muatKategori = useCallback(async () => {
+    if (!token || !boleh) return;
+    setLoadingKategori(true);
+    setErrorKategori('');
+    try {
+      const rows = await ambilSemuaKategori(token);
+      setDaftarKategori((rows || []).map((r) => r.nama_kategori).filter(Boolean));
+    } catch (e) {
+      setErrorKategori(e?.message || 'Gagal memuat daftar kategori dari server.');
+    } finally {
+      setLoadingKategori(false);
+    }
+  }, [token, boleh]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    muatKategori();
+  }, [muatKategori]);
 
   // [DITAMBAHKAN - Fitur Lokasi] saran nama freezer diambil dari produk yang sudah ada
   const saranFreezer = [...new Set(produkList.map((p) => p.namaFreezer).filter(Boolean))];
@@ -115,6 +142,7 @@ export default function TambahProdukScreen() {
     sku: barcode.trim() || skuCadangan, // [DIUBAH] tambah trim()
     harga: `Rp${parseInt(harga).toLocaleString('id-ID')}`,
     stok: `${stok} pcs`,
+    stokMin: String(parseInt(stokMin.trim() || '10', 10)),
     kodeLokasi,
     temp: '-18°C',
     image: imageUri ? { uri: imageUri } : null,
@@ -124,6 +152,12 @@ export default function TambahProdukScreen() {
   const handleSimpan = async () => { // [DIUBAH] jadi async
     if (!namaProduk || kategori === 'Pilih Kategori' || !harga || !stok) {
       Alert.alert('Perhatian', 'Mohon lengkapi seluruh field wajib yang bertanda bintang (*), termasuk kategori produk.');
+      return;
+    }
+
+    const stokMinBersih = stokMin.trim();
+    if (stokMinBersih !== '' && !/^\d+$/.test(stokMinBersih)) {
+      Alert.alert('Stok Minimum Tidak Valid', 'Stok minimum harus berupa bilangan bulat 0 atau lebih.');
       return;
     }
 
@@ -156,6 +190,24 @@ export default function TambahProdukScreen() {
       setMenyimpan(false);
     }
   };
+
+  if (!boleh) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 }]}>
+        <MaterialCommunityIcons name="lock-outline" size={48} color="#94A3B8" />
+        <Text style={{ fontSize: 16, fontWeight: '700', color: '#0F172A', marginTop: 12 }}>Khusus Pemilik</Text>
+        <Text style={{ fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 6 }}>
+          Hanya Pemilik usaha yang dapat menambah produk baru.
+        </Text>
+        <TouchableOpacity
+          style={{ marginTop: 16, backgroundColor: '#0052CC', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 }}
+          onPress={() => router.back()}
+        >
+          <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Kembali</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -259,6 +311,21 @@ export default function TambahProdukScreen() {
               *Stok awal dicatat sebagai kuantitas masuk pertama saat SKU diterbitkan, bukan restock.
             </Text>
           </View>
+
+          <View style={[styles.inputGroupLast, { marginTop: 14 }]}>
+            <Text style={styles.inputLabel}>Stok Minimum (Batas Peringatan)</Text>
+            <TextInput
+              style={[styles.textInput, { marginBottom: 4 }]}
+              placeholder="Default: 10"
+              placeholderTextColor="#94A3B8"
+              keyboardType="number-pad"
+              value={stokMin}
+              onChangeText={(t) => setStokMin(t.replace(/[^0-9]/g, ''))}
+            />
+            <Text style={styles.inputHint}>
+              Peringatan stok menipis muncul jika stok sama atau di bawah angka ini.
+            </Text>
+          </View>
         </View>
 
         {/* [DITAMBAHKAN - Fitur Lokasi] Lokasi rak penyimpanan (wajib) */}
@@ -312,7 +379,25 @@ export default function TambahProdukScreen() {
               <View style={styles.saranFreezerRow}>
                 {saranFreezer.map((f) => {
                   const aktif = freezer.toUpperCase() === f;
-                  return (
+                  if (!boleh) {
+    return (
+      <View style={[styles.container, { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 24 }]}>
+        <MaterialCommunityIcons name="lock-outline" size={48} color="#94A3B8" />
+        <Text style={{ fontSize: 16, fontWeight: '700', color: '#0F172A', marginTop: 12 }}>Khusus Pemilik</Text>
+        <Text style={{ fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 6 }}>
+          Hanya Pemilik usaha yang dapat menambah produk baru.
+        </Text>
+        <TouchableOpacity
+          style={{ marginTop: 16, backgroundColor: '#0052CC', paddingHorizontal: 20, paddingVertical: 10, borderRadius: 10 }}
+          onPress={() => router.back()}
+        >
+          <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Kembali</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }
+
+  return (
                     <TouchableOpacity
                       key={f}
                       style={[styles.saranChip, aktif && styles.saranChipActive]}
@@ -371,24 +456,45 @@ export default function TambahProdukScreen() {
                 <Text style={{fontSize: 18, fontWeight: '700', color: '#64748B'}}>✕</Text>
               </TouchableOpacity>
             </View>
-            <FlatList
-              data={daftarKategori}
-              keyExtractor={(item) => item}
-              renderItem={({ item }) => (
+            {loadingKategori ? (
+              <Text style={{ textAlign: 'center', color: '#64748B', paddingVertical: 20 }}>Memuat kategori...</Text>
+            ) : errorKategori ? (
+              <View style={{ alignItems: 'center', paddingVertical: 16 }}>
+                <Text style={{ color: '#B91C1C', textAlign: 'center', marginBottom: 10 }}>{errorKategori}</Text>
                 <TouchableOpacity
-                  style={[styles.modalCategoryItem, kategori === item && styles.modalCategoryItemActive]}
-                  onPress={() => {
-                    setKategori(item);
-                    setModalKategoriVisible(false);
-                  }}
+                  style={{ backgroundColor: '#0052CC', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 8 }}
+                  onPress={muatKategori}
                 >
-                  <Text style={[styles.modalCategoryText, kategori === item && {color: '#0052CC', fontWeight: '700'}]}>
-                    {item}
-                  </Text>
-                  {kategori === item && <Text style={{color: '#0052CC', fontWeight: '700'}}>✓</Text>}
+                  <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>Coba Lagi</Text>
                 </TouchableOpacity>
-              )}
-            />
+              </View>
+            ) : (
+              <FlatList
+                data={daftarKategori}
+                keyExtractor={(item) => item}
+                ListEmptyComponent={<Text style={{ textAlign: 'center', color: '#64748B', paddingVertical: 16 }}>Belum ada kategori.</Text>}
+                renderItem={({ item }) => (
+                  <TouchableOpacity
+                    style={[styles.modalCategoryItem, kategori === item && styles.modalCategoryItemActive]}
+                    onPress={() => {
+                      setKategori(item);
+                      const kodeOtomatis = lokasiUntukKategori(item);
+                      const bagian = pecahKodeLokasi(kodeOtomatis);
+                      if (bagian) {
+                        setFreezer(bagian.nama_freezer);
+                        setRak(bagian.kode_rak);
+                      }
+                      setModalKategoriVisible(false);
+                    }}
+                  >
+                    <Text style={[styles.modalCategoryText, kategori === item && {color: '#0052CC', fontWeight: '700'}]}>
+                      {item}
+                    </Text>
+                    {kategori === item && <Text style={{color: '#0052CC', fontWeight: '700'}}>✓</Text>}
+                  </TouchableOpacity>
+                )}
+              />
+            )}
           </View>
         </View>
       </Modal>
