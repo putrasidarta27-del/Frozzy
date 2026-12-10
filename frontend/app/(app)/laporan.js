@@ -2,14 +2,17 @@
 // [DITAMBAHKAN - FND-003] Halaman Laporan Penjualan (khusus Pemilik).
 // Menampilkan agregasi dari backend: omzet, jumlah transaksi, jumlah produk,
 // produk terlaris, dan ringkasan per hari untuk laporan mingguan.
+/* global URL, document */
 import { useState, useEffect, useCallback } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, TextInput, Alert,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, TextInput, Alert, Platform,
 } from 'react-native';
 import { router } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../../context/AuthContext';
-import { ambilLaporanHarian, ambilLaporanMingguan, ambilLaporanRentang } from '../../services/laporanService';
+import { ambilLaporanHarian, ambilLaporanMingguan, ambilLaporanRentang, urlLaporanExcel } from '../../services/laporanService';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 
 const rupiah = (n) => `Rp${Number(n || 0).toLocaleString('id-ID')}`;
 
@@ -48,6 +51,7 @@ export default function LaporanScreen() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [memuatUlang, setMemuatUlang] = useState(false);
+  const [mengunduh, setMengunduh] = useState(false);
 
   const boleh = user?.role === 'Pemilik';
 
@@ -84,6 +88,77 @@ export default function LaporanScreen() {
     }
     setLoading(true);
     setRentangAktif({ dari: d1, sampai: d2 });
+  };
+
+  const downloadExcel = async () => {
+    if (!data) return;
+    if (!Array.isArray(data.transaksi) || data.transaksi.length === 0) {
+      Alert.alert('Tidak Ada Data', 'Laporan tidak memiliki data untuk diunduh.');
+      return;
+    }
+    if (mengunduh) return;
+    setMengunduh(true);
+
+    const jenisNama = tab === 'rentang' ? 'Rentang' : tab === 'mingguan' ? 'Mingguan' : 'Harian';
+    const tanggal = tab === 'harian'
+      ? data.tanggal
+      : tab === 'mingguan'
+      ? data.sampai
+      : undefined;
+    const namaTanggal = tab === 'rentang'
+      ? `${data.dari}_${data.sampai}`
+      : tanggal || data.sampai || tanggalWibIso(0);
+    const filename = `Laporan_Penjualan_${jenisNama}_${namaTanggal}.xlsx`;
+    const url = urlLaporanExcel(
+      tab,
+      tab === 'rentang' ? rentangAktif.dari : undefined,
+      tab === 'rentang' ? rentangAktif.sampai : undefined,
+      tab !== 'rentang' ? tanggal : undefined
+    );
+
+    try {
+      if (Platform.OS === 'web') {
+        const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+        if (!response.ok) {
+          let pesan = 'Gagal mengunduh laporan Excel.';
+          try {
+            const hasil = await response.json();
+            pesan = hasil?.pesan || pesan;
+          } catch {}
+          Alert.alert('Unduhan Gagal', pesan);
+          return;
+        }
+        const blob = await response.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(objectUrl);
+      } else {
+        if (!FileSystem.cacheDirectory) {
+          throw new Error('Folder unduhan sementara tidak tersedia.');
+        }
+        const target = `${FileSystem.cacheDirectory}${filename}`;
+        const hasil = await FileSystem.downloadAsync(url, target, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(hasil.uri, {
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            UTI: 'org.openxmlformats.spreadsheetml.sheet',
+          });
+        } else {
+          Alert.alert('Unduhan Selesai', `File Excel tersedia: ${hasil.uri}`);
+        }
+      }
+    } catch (e) {
+      Alert.alert('Unduhan Gagal', e?.message || 'File Excel gagal dibuat.');
+    } finally {
+      setMengunduh(false);
+    }
   };
 
   useEffect(() => {
@@ -125,6 +200,21 @@ export default function LaporanScreen() {
               : (data ? `${labelTanggal(data.dari)} – ${labelTanggal(data.sampai)}` : 'Rentang khusus')}
           </Text>
         </View>
+        <TouchableOpacity
+          style={[styles.downloadBtn, (loading || mengunduh) && { opacity: 0.6 }]}
+          onPress={downloadExcel}
+          disabled={loading || mengunduh || !data}
+          activeOpacity={0.85}
+          accessibilityRole="button"
+          accessibilityLabel="Download laporan dalam format Excel"
+        >
+          {mengunduh ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <MaterialCommunityIcons name="file-excel-outline" size={17} color="#FFFFFF" />
+          )}
+          <Text style={styles.downloadBtnText}>Excel</Text>
+        </TouchableOpacity>
       </View>
 
       {/* Tab */}
@@ -287,6 +377,17 @@ const styles = StyleSheet.create({
   iconBtn: { width: 34, height: 34, justifyContent: 'center', alignItems: 'center' },
   headerTitle: { fontSize: 16, fontWeight: '700', color: '#0F172A' },
   headerSub: { fontSize: 11, color: '#64748B', marginTop: 1 },
+  downloadBtn: {
+    minWidth: 78,
+    height: 40,
+    borderRadius: 10,
+    backgroundColor: '#15803D',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  downloadBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
   tabRow: {
     flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingVertical: 12,
     backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#F1F5F9',

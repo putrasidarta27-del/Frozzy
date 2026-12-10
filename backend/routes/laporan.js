@@ -13,6 +13,7 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
 import { wajibLogin, khususPemilik } from '../middleware/auth.js';
+import ExcelJS from 'exceljs';
 
 const router = Router();
 
@@ -87,6 +88,174 @@ async function ringkasanRentang(awal, akhir) {
     produk_terjual: produk.map((r) => ({ ...r, jumlah_terjual: Number(r.jumlah_terjual), total: Number(r.total) })),
   };
 }
+
+function tanggalIndonesia(iso) {
+  if (!iso) return '-';
+  const [y, m, d] = String(iso).split('-');
+  const bulan = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  return `${d} ${bulan[Number(m) - 1]} ${y}`;
+}
+
+function lebarKolom(sheet, lebar) {
+  lebar.forEach((width, index) => {
+    sheet.getColumn(index + 1).width = width;
+  });
+}
+
+function headerSheet(sheet, title, period) {
+  sheet.mergeCells('A1:D1');
+  sheet.getCell('A1').value = title;
+  sheet.getCell('A1').font = { bold: true, size: 16, color: { argb: 'FF0052CC' } };
+  sheet.getCell('A1').alignment = { horizontal: 'center' };
+  sheet.mergeCells('A2:D2');
+  sheet.getCell('A2').value = `Periode: ${period}`;
+  sheet.mergeCells('A3:D3');
+  sheet.getCell('A3').value = `Tanggal dibuat: ${new Date().toLocaleString('id-ID')}`;
+  sheet.addRow([]);
+}
+
+// GET /laporan/export-xlsx?jenis=harian|mingguan|rentang&tanggal=...&dari=...&sampai=...
+// Menggunakan data backend yang sama dengan layar laporan. Format Excel nyata (.xlsx).
+router.get('/export-xlsx', async (req, res) => {
+  const jenis = String(req.query.jenis || 'harian').trim();
+  let awal;
+  let akhir;
+  let period;
+  let ringkasanHarian = null;
+
+  if (jenis === 'mingguan') {
+    const akhiran = keTanggal(req.query.tanggal) || new Date();
+    akhir = new Date(akhiran); akhir.setHours(23, 59, 59, 999);
+    awal = new Date(akhiran); awal.setDate(awal.getDate() - 6); awal.setHours(0, 0, 0, 0);
+    period = `${tanggalIndonesia(formatTanggal(awal))} – ${tanggalIndonesia(formatTanggal(akhiran))}`;
+
+    const [perHari] = await pool.query(
+      `SELECT DATE(t.tgl_transaksi) AS hari,
+              COALESCE(SUM(t.total_transaksi), 0) AS omzet,
+              COUNT(*) AS jumlah_transaksi
+         FROM transaksi t
+        WHERE t.tgl_transaksi BETWEEN ? AND ?
+          AND ${SYARAT_LUNAS}
+        GROUP BY DATE(t.tgl_transaksi)
+        ORDER BY hari`,
+      [awal, akhir]
+    );
+    const peta = new Map(perHari.map((r) => [String(r.hari).slice(0, 10), r]));
+    ringkasanHarian = [];
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(awal); d.setDate(awal.getDate() + i);
+      const key = formatTanggal(d);
+      const baris = peta.get(key);
+      ringkasanHarian.push({
+        tanggal: key,
+        omzet: baris ? Number(baris.omzet) : 0,
+        jumlah_transaksi: baris ? Number(baris.jumlah_transaksi) : 0,
+      });
+    }
+  } else if (jenis === 'rentang') {
+    const dari = keTanggal(req.query.dari);
+    const sampai = keTanggal(req.query.sampai);
+    if (!dari || !sampai) return res.status(400).json({ pesan: 'Tanggal rentang tidak valid.' });
+    if (dari > sampai) return res.status(400).json({ pesan: 'Tanggal mulai tidak boleh lebih besar dari tanggal akhir.' });
+    awal = new Date(dari); awal.setHours(0, 0, 0, 0);
+    akhir = new Date(sampai); akhir.setHours(23, 59, 59, 999);
+    period = `${tanggalIndonesia(formatTanggal(dari))} – ${tanggalIndonesia(formatTanggal(sampai))}`;
+  } else {
+    const tanggal = keTanggal(req.query.tanggal) || new Date();
+    awal = new Date(tanggal); awal.setHours(0, 0, 0, 0);
+    akhir = new Date(tanggal); akhir.setHours(23, 59, 59, 999);
+    period = tanggalIndonesia(formatTanggal(tanggal));
+  }
+
+  const data = await ringkasanRentang(awal, akhir);
+  if (data.transaksi.length === 0) {
+    return res.status(404).json({ pesan: 'Laporan tidak memiliki data untuk diunduh.' });
+  }
+
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'Frozzy';
+  workbook.created = new Date();
+
+  const sheetRingkas = workbook.addWorksheet('Ringkasan');
+  headerSheet(sheetRingkas, 'LAPORAN PENJUALAN FROZZY', period);
+  lebarKolom(sheetRingkas, [28, 20, 20, 20]);
+  sheetRingkas.addRow(['Ringkasan', 'Nilai', '', '']);
+  const headerRingkas = sheetRingkas.lastRow;
+  headerRingkas.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+  headerRingkas.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0052CC' } };
+  sheetRingkas.addRow(['Total Omzet', data.omzet]);
+  sheetRingkas.getCell(`B${sheetRingkas.lastRow.number}`).numFmt = '"Rp"#,##0';
+  sheetRingkas.addRow(['Jumlah Transaksi', data.jumlah_transaksi]);
+  sheetRingkas.addRow(['Jumlah Produk Terjual', data.jumlah_produk]);
+  sheetRingkas.addRow(['Tanggal Pembuatan', new Date()]);
+  sheetRingkas.getCell(`B${sheetRingkas.lastRow.number}`).numFmt = 'dd-mm-yyyy hh:mm';
+
+  if (ringkasanHarian) {
+    const sheetHari = workbook.addWorksheet('Ringkasan Harian');
+    headerSheet(sheetHari, 'RINGKASAN PENJUALAN PER HARI', period);
+    lebarKolom(sheetHari, [14, 18, 18]);
+    const hariHeader = sheetHari.addRow(['Tanggal', 'Omzet', 'Jumlah Transaksi']);
+    hariHeader.font = { bold: true };
+    hariHeader.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } };
+    for (const h of ringkasanHarian) {
+      const row = sheetHari.addRow([new Date(`${h.tanggal}T00:00:00`), h.omzet, h.jumlah_transaksi]);
+      row.getCell(1).numFmt = 'dd-mm-yyyy';
+      row.getCell(2).numFmt = '"Rp"#,##0';
+    }
+  }
+
+  const sheetProduk = workbook.addWorksheet('Produk Terlaris');
+  headerSheet(sheetProduk, 'PRODUK TERLARIS', period);
+  lebarKolom(sheetProduk, [12, 34, 18, 18]);
+  const produkHeader = sheetProduk.addRow(['Peringkat', 'Nama Produk', 'Jumlah Terjual', 'Total Penjualan']);
+  produkHeader.font = { bold: true };
+  produkHeader.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } };
+  data.produk_terjual.forEach((p, index) => {
+    const row = sheetProduk.addRow([index + 1, p.nama_produk, p.jumlah_terjual, p.total]);
+    row.getCell(4).numFmt = '"Rp"#,##0';
+  });
+  sheetProduk.addRow(['', 'TOTAL', data.jumlah_produk, data.omzet]);
+  const totalProduk = sheetProduk.lastRow;
+  totalProduk.font = { bold: true };
+  totalProduk.getCell(4).numFmt = '"Rp"#,##0';
+
+  const sheetTransaksi = workbook.addWorksheet('Transaksi');
+  headerSheet(sheetTransaksi, 'DAFTAR TRANSAKSI LUNAS', period);
+  lebarKolom(sheetTransaksi, [18, 22, 16, 14, 24, 16, 18]);
+  const trxHeader = sheetTransaksi.addRow([
+    'Nomor Transaksi', 'Tanggal', 'Metode', 'Kanal', 'Kasir', 'Jumlah Item', 'Total',
+  ]);
+  trxHeader.font = { bold: true };
+  trxHeader.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDBEAFE' } };
+  data.transaksi.forEach((t) => {
+    const row = sheetTransaksi.addRow([
+      `TRX-${String(t.id_transaksi).padStart(3, '0')}`,
+      new Date(t.tgl_transaksi),
+      t.metode_transaksi,
+      t.kanal,
+      t.kasir,
+      t.jumlah_item,
+      t.total_transaksi,
+    ]);
+    row.getCell(2).numFmt = 'dd-mm-yyyy hh:mm';
+    row.getCell(7).numFmt = '"Rp"#,##0';
+  });
+  const trxTotal = sheetTransaksi.addRow(['', '', '', '', 'TOTAL', data.jumlah_produk, data.omzet]);
+  trxTotal.font = { bold: true };
+  trxTotal.getCell(7).numFmt = '"Rp"#,##0';
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const jenisNama = jenis === 'rentang' ? 'Rentang' : jenis === 'mingguan' ? 'Mingguan' : 'Harian';
+  const namaTanggal = jenis === 'rentang'
+    ? `${formatTanggal(awal)}_${formatTanggal(akhir)}`
+    : formatTanggal(akhir);
+  const filename = `Laporan_Penjualan_${jenisNama}_${namaTanggal}.xlsx`;
+  res.set({
+    'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'Content-Disposition': `attachment; filename="${filename}"`,
+  });
+  res.send(Buffer.from(buffer));
+});
 
 // GET /laporan/harian?tanggal=YYYY-MM-DD  (default hari ini)
 router.get('/harian', async (req, res) => {

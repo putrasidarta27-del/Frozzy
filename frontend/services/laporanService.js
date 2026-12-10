@@ -8,7 +8,7 @@ async function kirimJson(path, token) {
   let data = null;
   try {
     data = await res.json();
-  } catch (e) {
+  } catch {
     data = null;
   }
   if (!res.ok) {
@@ -29,4 +29,12 @@ export function ambilLaporanMingguan(token, tanggal) {
 
 export function ambilLaporanRentang(token, dari, sampai) {
   return kirimJson(`/laporan/rentang?dari=${encodeURIComponent(dari)}&sampai=${encodeURIComponent(sampai)}`, token);
+}
+
+export function urlLaporanExcel(jenis, dari, sampai, tanggal) {
+  const params = [`jenis=${encodeURIComponent(jenis)}`];
+  if (tanggal) params.push(`tanggal=${encodeURIComponent(tanggal)}`);
+  if (dari) params.push(`dari=${encodeURIComponent(dari)}`);
+  if (sampai) params.push(`sampai=${encodeURIComponent(sampai)}`);
+  return `${BASE_URL}/laporan/export-xlsx?${params.join('&')}`;
 }
