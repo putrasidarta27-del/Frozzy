@@ -8,6 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useProducts } from '../../context/ProductContext';
 import { ambilSemuaKategori } from '../../services/produkService';
 import { rapikanKodeLokasi, kodeLokasiValid, lokasiUntukKategori, CONTOH_KODE_LOKASI } from '../../utils/lokasi'; // [DITAMBAHKAN - Fitur Lokasi]
+import BarcodeCode128 from '../../components/BarcodeCode128';
 
 const MAX_NAMA = 50;
 const MAX_FILE_SIZE = 2 * 1024 * 1024; // sesuai teks desain: maksimal 2MB
@@ -58,8 +59,9 @@ export default function EditProdukScreen() {
 
   // [DITAMBAHKAN] Menerima kode dari layar scan (harus di atas blok "if (!produk)")
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (params.kodeScan) setBarcode(String(params.kodeScan).slice(0, 20));
-  }, [params.kodeScanId]);
+  }, [params.kodeScanId, params.kodeScan]);
 
   if (!boleh) {
     return (
@@ -302,6 +304,12 @@ export default function EditProdukScreen() {
             <MaterialCommunityIcons name="barcode-scan" size={22} color="#0052CC" />
           </TouchableOpacity>
         </View>
+
+        {!!barcode.trim() && (
+          <View style={{ marginTop: 10, padding: 12, backgroundColor: '#FFFFFF', borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', alignItems: 'center' }}>
+            <BarcodeCode128 value={barcode.trim()} width={240} height={78} />
+          </View>
+        )}
 
         {/* Harga & Stok */}
         <View style={styles.twoCol}>

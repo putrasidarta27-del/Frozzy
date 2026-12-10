@@ -82,18 +82,23 @@ export function TransaksiProvider({ children }) {
   const { refresh: refreshProduk } = useProducts();
   const [transaksiList, setTransaksiList] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
 
   const muatTransaksi = useCallback(async () => {
     if (!token) {
       setTransaksiList([]);
+      setError(null);
       return;
     }
     setLoading(true);
+    setError(null);
     try {
       const rows = await ambilSemuaTransaksi(token);
       setTransaksiList(rows.map(dariServer));
     } catch (e) {
       console.log('Gagal memuat transaksi:', e.message);
+      setError(e.message || 'Gagal memuat riwayat transaksi');
+      setTransaksiList([]);
     } finally {
       setLoading(false);
     }
@@ -131,7 +136,7 @@ export function TransaksiProvider({ children }) {
 
   return (
     <TransaksiContext.Provider
-      value={{ transaksiList, loading, refresh: muatTransaksi, buatTransaksi, mulaiPembayaranDigital, cekStatusPembayaran, ambilDetail }}
+      value={{ transaksiList, loading, error, refresh: muatTransaksi, buatTransaksi, mulaiPembayaranDigital, cekStatusPembayaran, ambilDetail }}
     >
       {children}
     </TransaksiContext.Provider>

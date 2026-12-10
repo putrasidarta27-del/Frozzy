@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useProducts } from '../../context/ProductContext';
+import BarcodeCode128 from '../../components/BarcodeCode128';
 
 export default function TambahProdukSuksesScreen() {
   const params = useLocalSearchParams();
@@ -87,6 +88,12 @@ export default function TambahProdukSuksesScreen() {
             </View>
             <Text style={styles.idText}>ID #{produk?.sku}</Text>
           </View>
+
+          {!!produk?.sku && (
+            <View style={{ marginTop: 14, padding: 10, borderRadius: 10, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#FFFFFF', alignItems: 'center' }}>
+              <BarcodeCode128 value={produk.sku} width={240} height={78} />
+            </View>
+          )}
         </View>
       </ScrollView>
 

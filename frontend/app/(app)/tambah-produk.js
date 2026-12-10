@@ -7,6 +7,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useProducts } from '../../context/ProductContext';
 import { ambilSemuaKategori } from '../../services/produkService';
 import { gabungKodeLokasi, kodeLokasiValid, pecahKodeLokasi, lokasiUntukKategori, CONTOH_KODE_LOKASI } from '../../utils/lokasi'; // [DITAMBAHKAN - Fitur Lokasi]
+import BarcodeCode128 from '../../components/BarcodeCode128';
+import { buatBarcodeCode128Unik } from '../../utils/barcode';
 
 export default function TambahProdukScreen() {
   const { token, user } = useAuth();
@@ -15,7 +17,7 @@ export default function TambahProdukScreen() {
 
   const [namaProduk, setNamaProduk] = useState('');
   const [kategori, setKategori] = useState('Pilih Kategori');
-  const [barcode, setBarcode] = useState('');
+  const [barcode, setBarcode] = useState(() => buatBarcodeCode128Unik());
   const [harga, setHarga] = useState('');
   const [stok, setStok] = useState('');
   const [stokMin, setStokMin] = useState('10');
@@ -30,9 +32,11 @@ export default function TambahProdukScreen() {
   // - tombol scan di form ini mengirim params.kodeScan
   const params = useLocalSearchParams();
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (params.kodeScan) setBarcode(String(params.kodeScan).slice(0, 20));
-  }, [params.kodeScanId]);
+  }, [params.kodeScanId, params.kodeScan]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (params.barcode) setBarcode(String(params.barcode).slice(0, 20));
   }, [params.barcode]);
 
@@ -133,7 +137,7 @@ export default function TambahProdukScreen() {
   // malas (fungsi), sehingga Date.now()/Math.random() tidak dijalankan saat
   // render dan layar tetap murni (aturan react-hooks/purity).
   const [idProdukBaru] = useState(() => String(Date.now()));
-  const [skuCadangan] = useState(() => `SKU-${Math.floor(1000 + Math.random() * 9000)}`);
+  const [skuCadangan] = useState(() => buatBarcodeCode128Unik());
 
   const buatDataProdukBaru = () => ({
     id: idProdukBaru, // id sementara; id asli dari database diberikan server
@@ -220,6 +224,13 @@ export default function TambahProdukScreen() {
           <Text style={styles.skuNewText}>SKU Baru</Text>
         </View>
       </View>
+
+      {!!barcode.trim() && (
+        <View style={styles.barcodePreviewCard}>
+          <Text style={styles.barcodePreviewLabel}>Pratinjau Barcode CODE-128</Text>
+          <BarcodeCode128 value={barcode.trim()} width={240} height={78} />
+        </View>
+      )}
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.infoBanner}>
@@ -591,6 +602,22 @@ const styles = StyleSheet.create({
   dropdownText: { fontSize: 13, color: '#64748B' },
   dropdownIcon: { fontSize: 11, color: '#64748B' },
   barcodeRow: { flexDirection: 'row', gap: 10, alignItems: 'center' },
+  barcodePreviewCard: {
+    marginHorizontal: 20,
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  barcodePreviewLabel: {
+    marginBottom: 8,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#475569',
+    textAlign: 'center',
+  },
   scanButton: {
     width: 52,
     height: 46,

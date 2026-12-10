@@ -2,6 +2,10 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Alert } fr
 import { router, useLocalSearchParams } from 'expo-router';
 import { useProducts } from '../../context/ProductContext';
 import { useAuth } from '../../context/AuthContext'; // [DITAMBAHKAN]
+import BarcodeCode128 from '../../components/BarcodeCode128';
+import { buatSvgBarcode } from '../../utils/barcode';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
 
 export default function DetailProdukScreen() {
   const params = useLocalSearchParams();
@@ -60,6 +64,27 @@ export default function DetailProdukScreen() {
         },
       ]
     );
+  };
+
+  const cetakBarcode = async () => {
+    const svg = buatSvgBarcode(product.sku, 120, 2);
+    if (!svg) {
+      Alert.alert('Barcode tidak valid', 'Nilai barcode produk tidak dapat dibuat sebagai CODE-128.');
+      return;
+    }
+    try {
+      const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" width="${svg.width}" height="120" viewBox="0 0 ${svg.width} 120">${svg.rects.join('')}</svg>`;
+      const { uri } = await Print.printToFileAsync({
+        html: `<!doctype html><html><body style="text-align:center;font-family:Arial;background:white;padding:24px"><h2>${product.nama}</h2><div style="display:inline-block;background:white">${svgMarkup}</div><p style="font-size:16px;font-weight:bold">${product.sku}</p></body></html>`,
+      });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf' });
+      } else {
+        Alert.alert('PDF dibuat', `Barcode disimpan di: ${uri}`);
+      }
+    } catch (e) {
+      Alert.alert('Gagal mencetak barcode', e?.message || 'Terjadi kesalahan saat membuat PDF.');
+    }
   };
 
   return (
@@ -136,12 +161,15 @@ export default function DetailProdukScreen() {
               <Text style={styles.barcodeStatus}>Aktif</Text>
             </View>
             <View style={styles.barcodeVisualBox}>
-              <View style={styles.barcodeLines}>
-                <Text style={styles.barcodeLinesText}>||| ||| || |||| | |||||</Text>
-              </View>
-              {/* Menampilkan SKU produk secara dinamis */}
-              <Text style={styles.barcodeNumberText}>{product.sku}</Text>
+              <BarcodeCode128 value={product.sku} width={260} height={92} />
             </View>
+            <TouchableOpacity
+              style={styles.printBarcodeButton}
+              onPress={cetakBarcode}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.printBarcodeText}>Cetak / Simpan Barcode</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -378,6 +406,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#E2E8F0',
+  },
+  printBarcodeButton: {
+    marginTop: 10,
+    backgroundColor: '#0052CC',
+    borderRadius: 10,
+    alignItems: 'center',
+    paddingVertical: 10,
+  },
+  printBarcodeText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   barcodeLines: {
     marginBottom: 4,

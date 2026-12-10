@@ -18,7 +18,7 @@ function kirim(path, token, options = {}) {
       let data = null;
       try {
         data = JSON.parse(xhr.responseText);
-      } catch (e) {
+      } catch {
         data = null;
       }
       if (xhr.status >= 200 && xhr.status < 300) {
@@ -52,6 +52,10 @@ function buatFormData(data, fotoUri) {
 
 export function ambilSemuaProduk(token) {
   return kirim('/produk', token);
+}
+
+export function cariProdukDenganBarcode(token, barcode) {
+  return kirim(`/produk/barcode/${encodeURIComponent(String(barcode).trim())}`, token);
 }
 
 export function ambilSemuaKategori(token) {

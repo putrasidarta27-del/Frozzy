@@ -1,18 +1,19 @@
-import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ActivityIndicator, StyleSheet, StatusBar } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 
 const BLUE = '#0052CC';
-const MUTED = '#64748B';
+const MUTED = '#DCE8FF';
 
 export default function SplashFrozzy({ loading, error, onRetry }) {
   const tampilError = Boolean(error) && !loading;
 
   return (
     <View style={styles.container}>
+      <StatusBar barStyle="light-content" backgroundColor={BLUE} translucent={false} />
       <View style={styles.center}>
         <View style={styles.logoBox}>
           <View style={styles.snowflakeInner}>
-            <Ionicons name="snow-outline" size={38} color={BLUE} />
+            <Ionicons name="snow-outline" size={38} color="#FFFFFF" />
           </View>
         </View>
 
@@ -45,7 +46,7 @@ export default function SplashFrozzy({ loading, error, onRetry }) {
           </View>
         ) : (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={BLUE} />
+            <ActivityIndicator size="large" color="#FFFFFF" />
             <Text style={styles.loadingText}>
               {loading ? 'Memeriksa sesi...' : 'Menyiapkan aplikasi...'}
             </Text>
@@ -59,7 +60,7 @@ export default function SplashFrozzy({ loading, error, onRetry }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: BLUE,
     justifyContent: 'space-between',
     paddingHorizontal: 24,
     paddingVertical: 56,
@@ -73,15 +74,15 @@ const styles = StyleSheet.create({
     width: 88,
     height: 88,
     borderRadius: 24,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255,255,255,0.16)',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: 'rgba(255,255,255,0.42)',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 18,
     elevation: 4,
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.06,
+    shadowColor: '#003B99',
+    shadowOpacity: 0.18,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
   },
@@ -89,14 +90,14 @@ const styles = StyleSheet.create({
     width: 62,
     height: 62,
     borderRadius: 18,
-    backgroundColor: '#EBF2FF',
+    backgroundColor: 'rgba(255,255,255,0.12)',
     justifyContent: 'center',
     alignItems: 'center',
   },
   appTitle: {
     fontSize: 30,
     fontWeight: '800',
-    color: '#0F172A',
+    color: '#FFFFFF',
     letterSpacing: 0.4,
   },
   appSubtitle: {
@@ -109,7 +110,9 @@ const styles = StyleSheet.create({
   },
   badgeContainer: {
     marginTop: 14,
-    backgroundColor: '#EBF2FF',
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 20,
@@ -117,7 +120,7 @@ const styles = StyleSheet.create({
   badgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: BLUE,
+    color: '#FFFFFF',
   },
   bottomArea: {
     minHeight: 140,

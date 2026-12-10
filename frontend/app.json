@@ -4,16 +4,25 @@
     "slug": "frozzy-app",
     "version": "1.0.0",
     "orientation": "portrait",
+    "androidStatusBar": {
+      "barStyle": "light-content",
+      "backgroundColor": "#0052CC"
+    },
     "icon": "./assets/images/icon.png",
     "scheme": "frozzyapp",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "statusBarStyle": "light",
       "icon": "./assets/expo.icon"
     },
     "android": {
       "package": "com.frozzy.app",
+      "navigationBar": {
+        "backgroundColor": "#0052CC",
+        "barStyle": "light"
+      },
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0052CC",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -32,7 +41,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#0052CC",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }

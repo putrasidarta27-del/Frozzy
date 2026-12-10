@@ -41,7 +41,7 @@ export default function TransaksiScreen() {
 
   // [DIUBAH] Data dari server; chip periode sekarang benar-benar menyaring
   const { token } = useAuth();
-  const { transaksiList, loading, refresh } = useTransaksi();
+  const { transaksiList, loading, error, refresh } = useTransaksi();
 
   useFocusEffect(
     useCallback(() => {
@@ -70,6 +70,11 @@ export default function TransaksiScreen() {
     setFilterKanal('Semua Kanal');
     setFilterMetode('Semua Metode');
   };
+
+  const adaFilterTampilan =
+    searchQuery.trim() !== '' ||
+    activeFilter !== 'semua' ||
+    adaFilterAktif;
 
   return (
     <View style={styles.container}>
@@ -160,7 +165,17 @@ export default function TransaksiScreen() {
         </View>
 
         {/* Daftar Transaksi */}
-        {filteredTransaksi.length > 0 ? (
+        {error ? (
+          <View style={styles.emptyState}>
+            <MaterialCommunityIcons name="cloud-alert-outline" size={46} color="#DC2626" />
+            <Text style={styles.emptyTitle}>Gagal memuat riwayat</Text>
+            <Text style={styles.emptySubtitle}>{error}</Text>
+            <TouchableOpacity style={styles.resetButton} onPress={refresh} activeOpacity={0.8}>
+              <MaterialCommunityIcons name="refresh" size={18} color="#FFFFFF" />
+              <Text style={styles.resetButtonText}>Coba Lagi</Text>
+            </TouchableOpacity>
+          </View>
+        ) : filteredTransaksi.length > 0 ? (
           filteredTransaksi.map((trx) => (
             <TouchableOpacity
               key={trx.id}
@@ -199,14 +214,25 @@ export default function TransaksiScreen() {
           ))
         ) : (
           <View style={styles.emptyState}>
-            <MaterialCommunityIcons name="receipt-text-remove-outline" size={46} color="#94A3B8" />
-            <Text style={styles.emptyTitle}>Transaksi tidak ditemukan</Text>
-            <Text style={styles.emptySubtitle}>Periksa kembali nomor transaksi atau periode yang dipilih.</Text>
+            <MaterialCommunityIcons
+              name={adaFilterTampilan ? 'receipt-text-remove-outline' : 'database-off-outline'}
+              size={46}
+              color="#94A3B8"
+            />
+            <Text style={styles.emptyTitle}>
+              {adaFilterTampilan ? 'Transaksi tidak ditemukan' : 'Belum ada transaksi'}
+            </Text>
+            <Text style={styles.emptySubtitle}>
+              {adaFilterTampilan
+                ? 'Periksa kembali nomor transaksi atau filter yang dipilih.'
+                : 'Belum ada transaksi pelanggan yang tersimpan di database.'}
+            </Text>
             <TouchableOpacity
               style={styles.resetButton}
               onPress={() => {
                 setSearchQuery('');
                 setActiveFilter('semua');
+                resetSemuaFilter();
               }}
               activeOpacity={0.8}
             >

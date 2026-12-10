@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { pool } from '../db.js';
 import { wajibLogin, khususPemilik } from '../middleware/auth.js';
 import { notifStok } from '../services/notifikasiService.js'; // [DITAMBAHKAN]
+import { randomBytes } from 'node:crypto';
 
 const router = express.Router();
 
@@ -52,6 +53,16 @@ function hapusFile(imageUrl) {
 function keAngka(v) {
   const s = String(v ?? '').trim();
   return /^\d+$/.test(s) ? parseInt(s, 10) : null;
+}
+
+async function buatBarcodeInternalUnik() {
+  for (let i = 0; i < 20; i += 1) {
+    const acak = randomBytes(6).toString('hex').toUpperCase();
+    const kode = `FZ-${acak}`.slice(0, 20);
+    const [rows] = await pool.query('SELECT id_produk FROM produk WHERE barcode = ? LIMIT 1', [kode]);
+    if (rows.length === 0) return kode;
+  }
+  throw new Error('Gagal membuat barcode unik');
 }
 
 const SELECT_PRODUK = `
@@ -187,6 +198,27 @@ router.use(wajibLogin);
 router.get('/', async (req, res) => {
   const [rows] = await pool.query(`${SELECT_PRODUK} ORDER BY p.id_produk DESC`);
   res.json(rows);
+});
+
+// GET /produk/barcode/:barcode : cari satu produk berdasarkan kolom barcode yang aktif.
+// Barcode di-normalisasi untuk input scanner (spasi dan huruf besar), tanpa filter
+// akun atau data pelanggan. Variasi nol awal mendukung UPC-A yang dibaca sebagai EAN-13.
+router.get('/barcode/:barcode', async (req, res) => {
+  const raw = String(req.params.barcode ?? '').trim();
+  const kode = raw.replace(/[\s-]/g, '').toUpperCase();
+  if (!kode) return res.status(400).json({ pesan: 'Kode barcode wajib diisi.' });
+
+  const kandidat = [kode];
+  if (/^\d{12}$/.test(kode)) kandidat.push(`0${kode}`);
+  if (/^\d{13}$/.test(kode) && kode.startsWith('0')) kandidat.push(kode.slice(1));
+
+  const placeholders = kandidat.map(() => '?').join(',');
+  const [rows] = await pool.query(
+    `${SELECT_PRODUK} WHERE UPPER(TRIM(p.barcode)) IN (${placeholders}) LIMIT 1`,
+    kandidat
+  );
+  if (!rows[0]) return res.status(404).json({ pesan: 'Produk tidak ditemukan.' });
+  res.json(rows[0]);
 });
 
 // GET /produk/kategori : daftar semua kategori dari database beserta kode lokasi bakunya
@@ -340,7 +372,8 @@ router.post('/', khususPemilik, terimaFoto, async (req, res) => {
   };
 
   const nama = String(req.body.nama_produk ?? '').trim();
-  const barcode = String(req.body.barcode ?? '').trim();
+  let barcode = String(req.body.barcode ?? '').trim();
+  if (!barcode) barcode = await buatBarcodeInternalUnik();
   const harga = keAngka(req.body.harga_jual);
   const stok = keAngka(req.body.stok_terakhir);
   // [DITAMBAHKAN - FND-014] batas stok minimum per produk (opsional, default 10)

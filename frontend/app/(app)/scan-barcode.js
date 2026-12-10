@@ -19,8 +19,18 @@ import {
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router'; // [DIUBAH] tambah useLocalSearchParams, useFocusEffect
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useProducts } from '../../context/ProductContext';
+import { useAuth } from '../../context/AuthContext';
+import { cariProdukDenganBarcode, BASE_URL } from '../../services/produkService';
 
 const angka = (teks) => parseInt(String(teks).replace(/\D/g, ''), 10) || 0;
+const rapikanBarcode = (kode) =>
+  String(kode ?? '').trim().replace(/[\s-]/g, '').toUpperCase();
+const variasiBarcode = (kode) => {
+  const kandidat = [kode];
+  if (/^\d{12}$/.test(kode)) kandidat.push(`0${kode}`);
+  if (/^\d{13}$/.test(kode) && kode.startsWith('0')) kandidat.push(kode.slice(1));
+  return kandidat;
+};
 const BARCODE_TYPES = [
   'ean13',
   'ean8',
@@ -44,6 +54,7 @@ export default function ScanBarcodeScreen() {
   const [memprosesScan, setMemprosesScan] = useState(false);
   const scanLockRef = useRef(false);
   const { produkList } = useProducts();
+  const { token } = useAuth();
   const [qty, setQty] = useState(1);
   const [kodeManual, setKodeManual] = useState('');
 
@@ -83,9 +94,59 @@ export default function ScanBarcodeScreen() {
     setHasilScan(null);
   };
 
+  const prosesKode = async (rawData, type = 'manual') => {
+    const kode = rapikanBarcode(rawData);
+    if (!kode) return;
+    setQty(1);
+
+    if (modeIsi) {
+      setHasilScan({ data: kode, type, produk: null });
+      setMemprosesScan(false);
+      pakaiKode(kode);
+      return;
+    }
+
+    try {
+      let ditemukan = null;
+      for (const kandidat of variasiBarcode(kode)) {
+        ditemukan = produkList.find(
+          (p) => rapikanBarcode(p.sku) === kandidat
+        );
+        if (ditemukan) break;
+      }
+
+      if (!ditemukan && token) {
+        try {
+          const row = await cariProdukDenganBarcode(token, kode);
+          ditemukan = produkList.find((p) => String(p.id) === String(row.id_produk));
+          if (!ditemukan) {
+            ditemukan = {
+              id: String(row.id_produk),
+              nama: row.nama_produk,
+              kategori: row.kategori,
+              sku: row.barcode,
+              harga: `Rp${Number(row.harga_jual).toLocaleString('id-ID')}`,
+              stok: `${row.stok_terakhir} pcs`,
+              temp: '-18°C',
+              image: row.image_url ? { uri: `${BASE_URL}${row.image_url}` } : null,
+            };
+          }
+        } catch (e) {
+          if (!/tidak ditemukan/i.test(e?.message || '')) {
+            setCameraError(e?.message || 'Gagal mencari produk berdasarkan barcode.');
+          }
+        }
+      }
+
+      setHasilScan({ data: kode, type, produk: ditemukan || null });
+    } finally {
+      setMemprosesScan(false);
+    }
+  };
+
   const handleBarCodeScanned = (result) => {
     if (scanLockRef.current) return;
-    const rawData = String(result?.data ?? '').trim();
+    const rawData = rapikanBarcode(result?.data);
     if (!rawData) return;
 
     scanLockRef.current = true;
@@ -93,15 +154,10 @@ export default function ScanBarcodeScreen() {
     setTorchAktif(false);
 
     if (modeIsi) {
-      setHasilScan({ data: rawData, type: result?.type || 'barcode' });
-      setMemprosesScan(false);
-      pakaiKode(rawData);
+      prosesKode(rawData, result?.type || 'barcode');
       return;
     }
-
-    setHasilScan({ data: rawData, type: result?.type || 'barcode' });
-    setQty(1);
-    setMemprosesScan(false);
+    prosesKode(rawData, result?.type || 'barcode');
   };
 
   if (!permission) {
@@ -142,28 +198,20 @@ export default function ScanBarcodeScreen() {
   }
 
   // Cari produk berdasarkan barcode/SKU hasil scan
-  const produkCocok = hasilScan
-    ? produkList.find(
-        (p) => String(p.sku || '').trim().toLowerCase() === String(hasilScan.data || '').trim().toLowerCase()
-      )
-    : null;
+  const produkCocok = hasilScan?.produk || null;
 
   const stokProduk = produkCocok ? angka(produkCocok.stok) : 0;
   const habis = produkCocok ? stokProduk <= 0 : false;
 
   const cariManual = () => {
-    const kode = kodeManual.trim();
+    const kode = rapikanBarcode(kodeManual);
     if (!kode) {
       Alert.alert('Perhatian', 'Ketik kode barcode terlebih dahulu.');
       return;
     }
-    // [DIUBAH] Pada mode isi, kode manual langsung dikirim ke form
-    if (modeIsi) {
-      pakaiKode(kode);
-      return;
-    }
-    setHasilScan({ data: kode, type: 'manual' });
-    setQty(1);
+    scanLockRef.current = true;
+    setMemprosesScan(true);
+    prosesKode(kode, 'manual');
     setKodeManual('');
   };
 
@@ -193,7 +241,8 @@ export default function ScanBarcodeScreen() {
                   style={styles.camera}
                   facing="back"
                   enableTorch={torchAktif}
-                  autofocus="off"
+                  autofocus="on"
+                  zoom={0}
                   barcodeScannerSettings={{
                     barcodeTypes: BARCODE_TYPES,
                   }}

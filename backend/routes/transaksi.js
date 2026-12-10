@@ -1,6 +1,6 @@
 import express from 'express';
 import { pool } from '../db.js';
-import { wajibLogin } from '../middleware/auth.js';
+import { wajibLogin, pemilikAtauPegawai } from '../middleware/auth.js';
 import { notifStok } from '../services/notifikasiService.js'; // [DITAMBAHKAN]
 
 const router = express.Router();
@@ -70,7 +70,7 @@ async function ambilDetail(id) {
   return { ...formatHeader(h[0]), items };
 }
 
-// Semua rute transaksi wajib login
+// Semua rute transaksi wajib login. Riwayat dapat dibaca Pemilik dan Pegawai.
 router.use(wajibLogin);
 
 // POST /transaksi : buat transaksi penjualan
@@ -188,15 +188,15 @@ router.post('/', async (req, res) => {
   }
 });
 
-// GET /transaksi : daftar seluruh transaksi toko (sama untuk Pemilik dan Pegawai)
-router.get('/', async (req, res) => {
+// GET /transaksi : daftar seluruh transaksi pelanggan (tanpa filter akun pembuat).
+router.get('/', pemilikAtauPegawai, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const [rows] = await pool.query(`${SELECT_HEADER} ORDER BY t.tgl_transaksi DESC, t.id_transaksi DESC`);
   res.json(rows.map(formatHeader));
 });
 
 // GET /transaksi/:id : satu transaksi lengkap dengan itemnya (untuk nota)
-router.get('/:id', async (req, res) => {
+router.get('/:id', pemilikAtauPegawai, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   const id = keAngka(req.params.id);
   const detail = id ? await ambilDetail(id) : null;

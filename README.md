@@ -147,7 +147,7 @@ Gunakan IP LAN (bukan `localhost`) bila menjalankan di HP/emulator agar bisa men
 | Lihat produk & katalog | ✅ | ✅ |
 | Tambah/ubah/hapus produk | ❌ (403) | ✅ |
 | Buat transaksi (tunai/QRIS/transfer) | ✅ | ✅ |
-| Lihat transaksi | miliknya | semua |
+| Lihat riwayat transaksi pelanggan | semua transaksi | semua transaksi |
 | Restock / barang masuk | ❌ (403) | ✅ |
 | Laporan penjualan | ❌ (403) | ✅ |
 | Kelola role pengguna | ❌ (403) | ✅ |

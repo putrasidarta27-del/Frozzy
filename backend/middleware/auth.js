@@ -34,3 +34,12 @@ export function khususPemilik(req, res, next) {
   }
   next();
 }
+
+// Pegawai dan Pemilik boleh membuka riwayat transaksi.
+// Middleware ini tidak memfilter transaksi berdasarkan role atau akun login.
+export function pemilikAtauPegawai(req, res, next) {
+  if (!['Pemilik', 'Pegawai'].includes(req.user?.role)) {
+    return res.status(403).json({ pesan: 'Akses riwayat transaksi ditolak.' });
+  }
+  next();
+}
