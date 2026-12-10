@@ -54,9 +54,16 @@ export default function BerandaScreen() {
 
         <View style={styles.headerRight}>
           <NotifBell />
-          <View style={styles.avatarCircle}>
-            <Text style={styles.avatarInitials}>{userInitials}</Text>
-          </View>
+          <TouchableOpacity
+            onPress={() => router.push('/(app)/profil')}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Buka Profil Akun"
+          >
+            <View style={styles.avatarCircle}>
+              <Text style={styles.avatarInitials}>{userInitials}</Text>
+            </View>
+          </TouchableOpacity>
         </View>
       </View>
 

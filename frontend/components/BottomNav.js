@@ -23,7 +23,11 @@ export default function BottomNav({ active }) {
     if (item.key === active) return;
 
     if (item.route) {
-      router.replace(item.route);
+      if (item.key === 'profil') {
+        router.push(item.route);
+      } else {
+        router.replace(item.route);
+      }
     } else {
       // Halaman belum dibuat
       Alert.alert(item.label, 'Halaman ini belum tersedia.');

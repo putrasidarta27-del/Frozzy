@@ -88,7 +88,12 @@ export default function ProdukScreen() {
 
         <View style={styles.headerRight}>
           <NotifBell />
-          <TouchableOpacity onPress={() => router.replace('/(app)/profil')}>
+          <TouchableOpacity
+            onPress={() => router.push('/(app)/profil')}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Buka Profil Akun"
+          >
             <View style={styles.avatarCircle}>
               <Text style={styles.avatarInitials}>{userInitials}</Text>
             </View>
