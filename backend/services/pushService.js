@@ -34,6 +34,7 @@ export async function kirimExpoPushBanyak(daftarToken, judul, isi, data = {}) {
     data,
     sound: 'default',
     channelId: 'default',
+    priority: 'high',
   }));
 
   try {

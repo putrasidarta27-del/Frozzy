@@ -80,12 +80,12 @@ export default function VerifyOtpScreen() {
     >
       <ScrollView contentContainerStyle={styles.scroll}>
         <TouchableOpacity onPress={() => router.back()}>
-          <Text style={styles.back}>â€¹ Kembali</Text>
+          <Text style={styles.back}>‹ Kembali</Text>
         </TouchableOpacity>
 
         <View style={styles.header}>
           <View style={styles.logoBox}>
-            <Text style={styles.logo}>â „</Text>
+            <Text style={styles.logo}>❄</Text>
           </View>
           <Text style={styles.brand}>Frozzy</Text>
           <Text style={styles.subtitle}>Kelola Bisnis Lebih Mudah</Text>
@@ -119,7 +119,7 @@ export default function VerifyOtpScreen() {
             onPress={verifikasi}
             disabled={loading || mengirimUlang}
           >
-            <Text style={styles.buttonText}>{loading ? 'Memverifikasi...' : 'Verifikasi â†’'}</Text>
+            <Text style={styles.buttonText}>{loading ? 'Memverifikasi...' : 'Verifikasi →'}</Text>
           </TouchableOpacity>
 
           <TouchableOpacity onPress={kirimUlangOtp} disabled={mengirimUlang || loading}>
@@ -129,7 +129,7 @@ export default function VerifyOtpScreen() {
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.footer}>Â© Frozzy - Kelola Bisnis Lebih Mudah</Text>
+        <Text style={styles.footer}>© Frozzy - Kelola Bisnis Lebih Mudah</Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );

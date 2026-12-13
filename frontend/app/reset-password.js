@@ -67,12 +67,12 @@ export default function ResetPasswordScreen() {
     >
       <ScrollView contentContainerStyle={styles.scroll}>
         <TouchableOpacity onPress={() => router.back()}>
-          <Text style={styles.back}>â€¹ Kembali</Text>
+          <Text style={styles.back}>‹ Kembali</Text>
         </TouchableOpacity>
 
         <View style={styles.header}>
           <View style={styles.logoBox}>
-            <Text style={styles.logo}>â „</Text>
+            <Text style={styles.logo}>❄</Text>
           </View>
           <Text style={styles.brand}>Frozzy</Text>
           <Text style={styles.subtitle}>Kelola Bisnis Lebih Mudah</Text>
@@ -121,11 +121,11 @@ export default function ResetPasswordScreen() {
             onPress={simpanPassword}
             disabled={loading}
           >
-            <Text style={styles.buttonText}>{loading ? 'Menyimpan...' : 'Simpan Kata Sandi â†’'}</Text>
+            <Text style={styles.buttonText}>{loading ? 'Menyimpan...' : 'Simpan Kata Sandi →'}</Text>
           </TouchableOpacity>
         </View>
 
-        <Text style={styles.footer}>Â© Frozzy - Kelola Bisnis Lebih Mudah</Text>
+        <Text style={styles.footer}>© Frozzy - Kelola Bisnis Lebih Mudah</Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );

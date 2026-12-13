@@ -27,13 +27,18 @@ async function buatNotifikasi(daftarIdUser, jenis, judul, isi, data = {}) {
       'SELECT expo_push_token FROM push_tokens WHERE user_id IN (?)',
       [daftarIdUser]
     );
+      console.log(`[PUSH] ${jenis}: penerima=${daftarIdUser.join(',')} token=${tokens.length}`);
+
     if (tokens.length > 0) {
-      await kirimExpoPushBanyak(
+      const hasilPush = await kirimExpoPushBanyak(
         tokens.map((t) => t.expo_push_token),
         judul,
         isi,
         data
       );
+      console.log('[PUSH] hasil:', JSON.stringify(hasilPush));
+    } else {
+      console.log('[PUSH] tidak ada token terdaftar untuk penerima ini.');
     }
   } catch (e) {
     console.error('Gagal membuat notifikasi:', e.message);
